@@ -1,5 +1,8 @@
 # Weather Monitoring System
 
+Base project was taken from https://github.com/Deadrohan19/weather-monitoring
+
+
 ## Overview
 
 This Weather Monitoring System is a full-stack application that fetches real-time weather data for multiple cities, calculates daily summaries, and provides alerting capabilities based on user-defined thresholds.
