@@ -45,6 +45,7 @@ function createCircuitBreaker(asyncFunction, options = {}) {
         console.error(`Circuit Breaker REJECTED (circuit open): ${config.name}`);
     });
 
+    // for dev only, will check later
     // breaker.on('success', (result) => {
     //     console.log(`Circuit Breaker SUCCESS: ${config.name}`);
     // });
