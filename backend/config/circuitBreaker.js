@@ -11,6 +11,8 @@ const defaultOptions = {
     name: 'defaultCircuit'
 };
 
+
+const breakers = new Set();
 /**
  * Create a circuit breaker for a specific function
  * @param {Function} asyncFunction - The async function to protect
@@ -59,8 +61,10 @@ function createCircuitBreaker(asyncFunction, options = {}) {
         });
     };
 
+    breakers.add(breaker);
     return breaker;
 }
+
 
 /**
  * Get circuit breaker statistics
@@ -83,8 +87,18 @@ function getStats(breaker) {
     };
 }
 
+// Cleanup all breakers on process exit
+function cleanupAllBreakers() {
+    breakers.forEach(b => b.cleanup());
+}
+
+process.on('exit', cleanupAllBreakers);
+process.on('SIGINT', () => process.exit());
+process.on('SIGTERM', () => process.exit());
+
 module.exports = {
     createCircuitBreaker,
     getStats,
-    defaultOptions
+    defaultOptions,
+    breakers
 };
