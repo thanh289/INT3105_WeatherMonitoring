@@ -194,74 +194,53 @@ exports.calculateDailySummary = async (city) => {
     const weatherData = await exports.fetchWeatherData(city);
     if (!weatherData) return;
 
-    const existingSummary = await DailySummary.findOne({ city, date: today });
-
     await exports.checkAlertsAndNotify(city, weatherData.main.temp);
 
-    if (existingSummary) {
-      existingSummary.__v += 1;
+    const currentCondition = weatherData.weather[0].main;
 
-      existingSummary.avgTemp = calcAvg(
-        existingSummary.avgTemp,
-        existingSummary.__v,
-        weatherData.main.temp
-      );
-      existingSummary.avgHumidity = calcAvg(
-        existingSummary.avgHumidity,
-        existingSummary.__v,
-        weatherData.main.humidity
-      );
-      existingSummary.avgWindSpeed = calcAvg(
-        existingSummary.avgWindSpeed,
-        existingSummary.__v,
-        weatherData.wind.speed
-      );
-
-      existingSummary.maxTemp = Math.max(
-        existingSummary.maxTemp,
-        weatherData.main.temp_max
-      );
-      existingSummary.minTemp = Math.min(
-        existingSummary.minTemp,
-        weatherData.main.temp_min
-      );
-
-      const currentCondition = weatherData.weather[0].main;
-      const currentCount =
-        existingSummary.weatherConditions.get(currentCondition) || 0;
-      existingSummary.weatherConditions.set(currentCondition, currentCount + 1);
-
-      let maxCount = 0;
-      let dominantCondition = "";
-      for (const [condition, count] of existingSummary.weatherConditions) {
-        if (count > maxCount) {
-          maxCount = count;
-          dominantCondition = condition;
-        }
+    // Use findOneAndUpdate with upsert for atomic operation
+    const existingSummary = await DailySummary.findOneAndUpdate(
+      { city, date: today },
+      {
+        $inc: { dataPointsCount: 1 },
+        $max: { maxTemp: weatherData.main.temp_max },
+        $min: { minTemp: weatherData.main.temp_min },
+        $inc: { [`weatherConditions.${currentCondition}`]: 1 },
+      },
+      {
+        new: true,
+        upsert: true,
+        // Set default values on insert
+        setDefaultsOnInsert: true
       }
+    );
 
-      existingSummary.dominantCondition = dominantCondition;
+    // Calculate new averages based on updated count
+    const count = existingSummary.dataPointsCount;
+    const oldAvgTemp = existingSummary.avgTemp || weatherData.main.temp;
+    const oldAvgHumidity = existingSummary.avgHumidity || weatherData.main.humidity;
+    const oldAvgWindSpeed = existingSummary.avgWindSpeed || weatherData.wind.speed;
 
-      await existingSummary.save();
-      console.log(`Updated summary for ${city} (${existingSummary.__v} data points)`);
-    } else {
-      const newSummary = new DailySummary({
-        city,
-        date: today,
-        avgTemp: weatherData.main.temp,
-        maxTemp: weatherData.main.temp_max,
-        minTemp: weatherData.main.temp_min,
-        avgHumidity: weatherData.main.humidity,
-        avgWindSpeed: weatherData.wind.speed,
-        dominantCondition: weatherData.weather[0].main,
-        weatherConditions: new Map([[weatherData.weather[0].main, 1]]),
-      });
-      await newSummary.save();
-      console.log(`Created new summary for ${city}`);
+    existingSummary.avgTemp = calcAvg(oldAvgTemp, count, weatherData.main.temp);
+    existingSummary.avgHumidity = calcAvg(oldAvgHumidity, count, weatherData.main.humidity);
+    existingSummary.avgWindSpeed = calcAvg(oldAvgWindSpeed, count, weatherData.wind.speed);
+
+    // Find dominant condition
+    let maxCount = 0;
+    let dominantCondition = "";
+    for (const [condition, condCount] of existingSummary.weatherConditions) {
+      if (condCount > maxCount) {
+        maxCount = condCount;
+        dominantCondition = condition;
+      }
     }
+    existingSummary.dominantCondition = dominantCondition;
+
+    await existingSummary.save();
+    console.log(`Updated summary for ${city} (${count} data points)`);
+
   } catch (error) {
     console.error(`Failed to calculate summary for ${city}:`, error.message);
-    // We will not throw here, let cron job continue with other cities
   }
 };
 

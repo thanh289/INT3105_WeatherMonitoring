@@ -2,6 +2,7 @@ const nodemailer = require("nodemailer");
 
 const mailID = process.env.MAIL_ID;
 const appPass = process.env.APP_PASS;
+let transporter;
 
 // Only create transporter if email credentials are provided
 if (mailID && appPass) {

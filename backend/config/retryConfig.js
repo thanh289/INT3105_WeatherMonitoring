@@ -21,14 +21,11 @@ axiosRetry.default(retryAxios, {
 
     // Exponential backoff: delay doubles each time
     retryDelay: (retryCount, error) => {
-        // Use full jitter strategy for better retry
-        const baseDelay = Math.pow(2, retryCount) * 1000; // 1s, 2s, 4s, 8s
-        const maxDelay = baseDelay;
-
-        // Full jitter: random từ 0 đến maxDelay
-        const delay = Math.random() * maxDelay;
-
-        console.log(`Retry ${retryCount} after ${delay.toFixed(0)}ms (max: ${maxDelay}ms)`);
+        //  exponential backoff with jitter
+        const baseDelay = Math.pow(2, retryCount) * 1000;
+        const jitter = Math.random() * 0.3 * baseDelay; // ±30% jitter
+        const delay = baseDelay + jitter;
+        console.log(`Retry ${retryCount} after ${delay.toFixed(0)}ms`);
         return delay;
     },
 
