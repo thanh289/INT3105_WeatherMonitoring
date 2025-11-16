@@ -16,14 +16,19 @@ const retryAxios = axios.create({
 });
 
 // Configure retry behavior
-axiosRetry(retryAxios, {
+axiosRetry.default(retryAxios, {
     retries: 3, // Total of 4 attempts (1 original + 3 retries)
 
     // Exponential backoff: delay doubles each time
     retryDelay: (retryCount, error) => {
-        const delay = axiosRetry.exponentialDelay(retryCount);
-        console.log(`Retry attempt ${retryCount} after ${delay}ms delay`);
-        console.log(`Reason: ${error.message}`);
+        // Use full jitter strategy for better retry
+        const baseDelay = Math.pow(2, retryCount) * 1000; // 1s, 2s, 4s, 8s
+        const maxDelay = baseDelay;
+
+        // Full jitter: random từ 0 đến maxDelay
+        const delay = Math.random() * maxDelay;
+
+        console.log(`Retry ${retryCount} after ${delay.toFixed(0)}ms (max: ${maxDelay}ms)`);
         return delay;
     },
 

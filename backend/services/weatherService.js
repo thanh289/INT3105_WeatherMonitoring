@@ -13,8 +13,8 @@ const weatherCircuitBreaker = createCircuitBreaker(
   fetchWeatherDataCore,
   {
     name: 'OpenWeatherMapAPI',
-    timeout: 150000,
-    volumneThreshold: 3,
+    timeout: 15000,
+    volumeThreshold: 3,
   }
 );
 
@@ -50,7 +50,7 @@ const calcAvg = (avg, cnt, curr) => (avg * (cnt - 1) + curr) / cnt;
  * @description Core function to fetch weather data with city. 
  * Will be wrapped by circuit breaker, and use retryAxios instead for retry pattern
  */
-exports.fetchWeatherDataCore = async (city) => {
+async function fetchWeatherDataCore(city) {
   console.log(`Fetching weather data for: ${city}`);
   try {
     const response = await retryAxios.get(
@@ -74,6 +74,7 @@ exports.fetchWeatherDataCore = async (city) => {
     throw error;
   }
 };
+exports.fetchWeatherDataCore = fetchWeatherDataCore;
 
 /**
  * @description Fetch weather data with CB + retry
@@ -89,6 +90,8 @@ exports.fetchWeatherData = async (city) => {
       console.error(`Will retry in ${retryAfter} seconds...`);
       throw new Error('Weather service temporarily unavailable.');
     }
+    // Re=throw other error
+    throw error;
   }
 }
 
@@ -101,8 +104,7 @@ async function sendEmailCore(mailOptions) {
   console.log(`Sending email to: ${mailOptions.to}`);
 
   if (!mailID || mailID === '') {
-    console.warn('Email credentials not configured');
-    return { response: 'Email disabled - no credentials provided' };
+    throw new Error('EMAIL_NOT_CONFIGURED');
   }
 
   try {
@@ -122,6 +124,10 @@ async function sendEmailWithCB(mailOptions) {
   try {
     return await emailCircuitBreaker.fire(mailOptions);
   } catch (error) {
+    if (error.message === 'EMAIL_NOT_CONFIGURED') {
+      console.warn('Email not configured');
+      return { response: 'Email disabled' };
+    }
     if (error.message && error.message.includes('Breaker is open')) {
       console.error(`Circuit is OPEN for Email Service`);
       return { response: 'Email service temporarily unavailable' };
@@ -166,7 +172,7 @@ exports.checkAlertsAndNotify = async (city, temperature) => {
         console.log("Error sending email:", error.message);
       }
     }
-  } catch {
+  } catch (error) {
     console.error(`Error in checkAlertsAndNotify for ${city}:`, error.message);
   }
 

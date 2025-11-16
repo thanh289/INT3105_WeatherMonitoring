@@ -17,7 +17,7 @@ exports.getCurrentWeather = async (req, res) => {
     const weatherData = await weatherService.fetchWeatherData(req.params.city);
     res.json(weatherData);
   } catch (error) {
-    if (error.response && error.response.status === 404) {
+    if (error.message && error.message.includes('not found')) {
       return res.status(404).json({
         error: "City not found. Please check the city name and try again.",
       });
