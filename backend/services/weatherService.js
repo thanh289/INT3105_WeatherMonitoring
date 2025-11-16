@@ -197,52 +197,117 @@ exports.calculateDailySummary = async (city) => {
     await exports.checkAlertsAndNotify(city, weatherData.main.temp);
 
     const currentCondition = weatherData.weather[0].main;
+    const temp = weatherData.main.temp;
+    const humidity = weatherData.main.humidity;
+    const windSpeed = weatherData.wind.speed;
 
-    // Use findOneAndUpdate with upsert for atomic operation
-    const existingSummary = await DailySummary.findOneAndUpdate(
+    // FIX: Use FULLY ATOMIC MongoDB aggregation pipeline
+    // This prevents race conditions by doing ALL calculations in MongoDB
+    const result = await DailySummary.findOneAndUpdate(
       { city, date: today },
-      {
-        $inc: { dataPointsCount: 1 },
-        $max: { maxTemp: weatherData.main.temp_max },
-        $min: { minTemp: weatherData.main.temp_min },
-        $inc: { [`weatherConditions.${currentCondition}`]: 1 },
-      },
+      [
+        {
+          $set: {
+            // Increment data points count
+            dataPointsCount: { $add: [{ $ifNull: ["$dataPointsCount", 0] }, 1] },
+
+            // Update max/min temps
+            maxTemp: {
+              $max: [{ $ifNull: ["$maxTemp", temp] }, temp]
+            },
+            minTemp: {
+              $min: [{ $ifNull: ["$minTemp", temp] }, temp]
+            },
+
+            // Calculate running averages using MongoDB aggregation
+            avgTemp: {
+              $divide: [
+                {
+                  $add: [
+                    { $multiply: [{ $ifNull: ["$avgTemp", temp] }, { $ifNull: ["$dataPointsCount", 0] }] },
+                    temp
+                  ]
+                },
+                { $add: [{ $ifNull: ["$dataPointsCount", 0] }, 1] }
+              ]
+            },
+
+            avgHumidity: {
+              $divide: [
+                {
+                  $add: [
+                    { $multiply: [{ $ifNull: ["$avgHumidity", humidity] }, { $ifNull: ["$dataPointsCount", 0] }] },
+                    humidity
+                  ]
+                },
+                { $add: [{ $ifNull: ["$dataPointsCount", 0] }, 1] }
+              ]
+            },
+
+            avgWindSpeed: {
+              $divide: [
+                {
+                  $add: [
+                    { $multiply: [{ $ifNull: ["$avgWindSpeed", windSpeed] }, { $ifNull: ["$dataPointsCount", 0] }] },
+                    windSpeed
+                  ]
+                },
+                { $add: [{ $ifNull: ["$dataPointsCount", 0] }, 1] }
+              ]
+            },
+
+            // Update weather condition count
+            weatherConditions: {
+              $mergeObjects: [
+                { $ifNull: ["$weatherConditions", {}] },
+                {
+                  [currentCondition]: {
+                    $add: [
+                      { $ifNull: [`$weatherConditions.${currentCondition}`, 0] },
+                      1
+                    ]
+                  }
+                }
+              ]
+            }
+          }
+        }
+      ],
       {
         new: true,
         upsert: true,
-        // Set default values on insert
         setDefaultsOnInsert: true
       }
     );
 
-    // Calculate new averages based on updated count
-    const count = existingSummary.dataPointsCount;
-    const oldAvgTemp = existingSummary.avgTemp || weatherData.main.temp;
-    const oldAvgHumidity = existingSummary.avgHumidity || weatherData.main.humidity;
-    const oldAvgWindSpeed = existingSummary.avgWindSpeed || weatherData.wind.speed;
+    // Calculate dominant condition from the atomically updated document
+    if (result && result.weatherConditions) {
+      let maxCount = 0;
+      let dominantCondition = "";
 
-    existingSummary.avgTemp = calcAvg(oldAvgTemp, count, weatherData.main.temp);
-    existingSummary.avgHumidity = calcAvg(oldAvgHumidity, count, weatherData.main.humidity);
-    existingSummary.avgWindSpeed = calcAvg(oldAvgWindSpeed, count, weatherData.wind.speed);
+      for (const [condition, count] of Object.entries(result.weatherConditions)) {
+        if (count > maxCount) {
+          maxCount = count;
+          dominantCondition = condition;
+        }
+      }
 
-    // Find dominant condition
-    let maxCount = 0;
-    let dominantCondition = "";
-    for (const [condition, condCount] of existingSummary.weatherConditions) {
-      if (condCount > maxCount) {
-        maxCount = condCount;
-        dominantCondition = condition;
+      // Only update if dominant condition changed
+      if (dominantCondition && result.dominantCondition !== dominantCondition) {
+        await DailySummary.updateOne(
+          { _id: result._id },
+          { $set: { dominantCondition } }
+        );
       }
     }
-    existingSummary.dominantCondition = dominantCondition;
 
-    await existingSummary.save();
-    console.log(`Updated summary for ${city} (${count} data points)`);
+    console.log(`Updated summary for ${city} (${result?.dataPointsCount || 0} data points)`);
 
   } catch (error) {
     console.error(`Failed to calculate summary for ${city}:`, error.message);
   }
 };
+
 
 
 /**

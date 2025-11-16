@@ -16,43 +16,48 @@ const defaultOptions = {
  * @param {Function} asyncFunction - The async function to protect
  * @param {Object} options - Circuit breaker options (optional)
  * @returns {CircuitBreaker} Configured circuit breaker
+ * FIX memory leak
  */
 function createCircuitBreaker(asyncFunction, options = {}) {
     const config = { ...defaultOptions, ...options };
     const breaker = new CircuitBreaker(asyncFunction, config);
 
     // Event listeners for monitoring
-    breaker.on('open', () => {
-        console.error(`Circuit Breaker OPENED: ${config.name}`);
-        console.error(`Reason: Too many failures detected`);
+    const listeners = {
+        open: () => {
+            console.error(`Circuit Breaker OPENED: ${config.name}`);
+        },
+        halfOpen: () => {
+            console.warn(`Circuit Breaker HALF-OPEN: ${config.name}`);
+        },
+        close: () => {
+            console.log(`Circuit Breaker CLOSED: ${config.name}`);
+        },
+        timeout: () => {
+            console.error(`Circuit Breaker TIMEOUT: ${config.name}`);
+        },
+        reject: () => {
+            console.error(`Circuit Breaker REJECTED: ${config.name}`);
+        },
+        success: () => {
+            console.log(`Circuit Breaker SUCCESS: ${config.name}`);
+        },
+        failure: (error) => {
+            console.error(`Circuit Breaker FAILURE: ${config.name} - ${error.message}`);
+        }
+    };
+
+
+    Object.entries(listeners).forEach(([event, handler]) => {
+        breaker.on(event, handler);
     });
 
-    breaker.on('halfOpen', () => {
-        console.warn(`Circuit Breaker HALF-OPEN: ${config.name}`);
-        console.warn(`Testing if service recovered...`);
-    });
-
-    breaker.on('close', () => {
-        console.log(`Circuit Breaker CLOSED: ${config.name}`);
-        console.log(`Service recovered and working normally`);
-    });
-
-    breaker.on('timeout', () => {
-        console.error(`Circuit Breaker TIMEOUT: ${config.name}`);
-    });
-
-    breaker.on('reject', () => {
-        console.error(`Circuit Breaker REJECTED (circuit open): ${config.name}`);
-    });
-
-    // for dev only, will check later
-    // breaker.on('success', (result) => {
-    //     console.log(`Circuit Breaker SUCCESS: ${config.name}`);
-    // });
-
-    breaker.on('failure', (error) => {
-        console.error(`Circuit Breaker FAILURE: ${config.name} - ${error.message}`);
-    });
+    // Add cleanup method
+    breaker.cleanup = () => {
+        Object.entries(listeners).forEach(([event, handler]) => {
+            breaker.removeListener(event, handler);
+        });
+    };
 
     return breaker;
 }

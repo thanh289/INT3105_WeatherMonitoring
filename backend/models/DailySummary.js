@@ -9,6 +9,7 @@ const DailySummarySchema = new mongoose.Schema({
   avgHumidity: Number,
   avgWindSpeed: Number,
   dominantCondition: String,
+  dataPointsCount: { type: Number, default: 0 },
   weatherConditions: {
     type: Map,
     of: Number,
