@@ -16,4 +16,8 @@ const DailySummarySchema = new mongoose.Schema({
   },
 });
 
+// add index for better performance
+DailySummarySchema.index({ city: 1, date: -1 });
+DailySummarySchema.index({ date: -1 });
+
 module.exports = mongoose.model("DailySummary", DailySummarySchema);
