@@ -1,7 +1,7 @@
 const weatherService = require("../services/weatherService");
 const DailySummary = require("../models/DailySummary");
 const Alert = require("../models/Alert");
-const { getVietnamDate } = require("../utils/utils");
+const { getVietnamDate, normalizeCityName } = require("../utils/utils");
 
 
 /**
@@ -14,7 +14,8 @@ const { getVietnamDate } = require("../utils/utils");
  */
 exports.getCurrentWeather = async (req, res) => {
   try {
-    const weatherData = await weatherService.fetchWeatherData(req.params.city);
+    const normalizedCity = normalizeCityName(req.params.city);
+    const weatherData = await weatherService.fetchWeatherData(normalizedCity);
     res.json(weatherData);
   } catch (error) {
     if (error.message && error.message.includes('not found')) {
@@ -37,10 +38,11 @@ exports.getCurrentWeather = async (req, res) => {
  */
 exports.getDailySummary = async (req, res) => {
   try {
+    const normalizedCity = normalizeCityName(req.params.city);
     const today = getVietnamDate();
 
     const summary = await DailySummary.findOne({
-      city: new RegExp(`^${req.params.city}$`, "i"),
+      city: normalizedCity,
       date: today,
     });
     res.json(summary);
@@ -58,8 +60,9 @@ exports.getDailySummary = async (req, res) => {
  */
 exports.getSummaries = async (req, res) => {
   try {
+    const normalizedCity = normalizeCityName(req.params.city);
     const summaries = await DailySummary.find({
-      city: new RegExp(`^${req.params.city}$`, "i"),
+      city: normalizedCity,
     });
     res.json(summaries);
   } catch (error) {

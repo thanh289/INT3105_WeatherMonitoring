@@ -1,3 +1,12 @@
+const normalizeCityName = (city) => {
+  return city
+    .trim()
+    .toLowerCase()
+    .split(' ')
+    .map(word => word.charAt(0).toUpperCase() + word.slice(1))
+    .join(' ');
+};
+
 const getVietnamDate = () => {
   const todayUTC = new Date();
   todayUTC.setHours(0, 0, 0, 0);
@@ -6,4 +15,4 @@ const getVietnamDate = () => {
   return todayICT;
 };
 
-module.exports = { getVietnamDate };
+module.exports = { getVietnamDate, normalizeCityName };
