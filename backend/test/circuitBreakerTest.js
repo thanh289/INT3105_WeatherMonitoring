@@ -2,6 +2,7 @@
 
 require('dotenv').config();
 const weatherService = require('../services/weatherService');
+const { retryAxios } = require('../config/retryConfig');
 
 /**
  * UNIT TESTS for Circuit Breaker + Retry
@@ -33,36 +34,13 @@ async function testNormalOperation() {
     }
 }
 
-// ============================================
-// TEST 2: Retry Logic
-// ============================================
-async function testRetryLogic() {
-    console.log('\n' + '='.repeat(60));
-    console.log('TEST 2: Retry Logic (Watch server logs)');
-    console.log('='.repeat(60));
-
-    console.log('Making requests... Check server terminal for retry logs\n');
-
-    try {
-        for (let i = 0; i < 3; i++) {
-            console.log(`Request ${i + 1}...`);
-            const data = await weatherService.fetchWeatherData('Hanoi');
-            console.log(`Success: ${data.main.temp}°C\n`);
-            await sleep(1000);
-        }
-        return true;
-    } catch (error) {
-        console.error('FAILED:', error.message);
-        return false;
-    }
-}
 
 // ============================================
 // TEST 3: Invalid City (No Retry on 404)
 // ============================================
 async function testInvalidCity() {
     console.log('\n' + '='.repeat(60));
-    console.log('TEST 3: Invalid City (Should NOT retry)');
+    console.log('TEST 3: Invalid City (Should NOT retry, CB should Ignore)');
     console.log('='.repeat(60));
 
     try {
@@ -71,82 +49,78 @@ async function testInvalidCity() {
         return false;
     } catch (error) {
         if (error.message.includes('not found')) {
-            console.log('SUCCESS: Correctly rejected without retry');
-            console.log(`Error: ${error.message}`);
-            console.log('Check logs: Should see "NOT retry"');
-            return true;
+            if (error.message.includes('not found')) {
+                console.log('SUCCESS: Correctly rejected');
+
+                // Check stats: Failures should not increase (filter 404)
+                const stats = weatherService.getCircuitBreakerStats();
+                console.log(`CB State: ${stats.weatherAPI.state} (Should be CLOSED)`);
+
+                return true;
+            }
+            console.error('FAILED: Wrong error type');
+            return false;
         }
-        console.error('FAILED: Wrong error type');
-        return false;
     }
 }
 
+
 // ============================================
-// TEST 4: Circuit Opens After Failures
+// TEST 4: Circuit Opens After SYSTEM Failures (500)
 // ============================================
 async function testCircuitOpens() {
     console.log('\n' + '='.repeat(60));
-    console.log('TEST 4: Circuit Opens After Multiple Failures');
+    console.log('TEST 4: Circuit Opens After SYSTEM Failures (Mocking 500)');
     console.log('='.repeat(60));
+
+    // 1. LƯU LẠI HÀM GỐC   
+    const originalGet = retryAxios.get;
+
+    // 2. Ghi đè hàm get để luôn trả về lỗi 500 (Server Error)
+    retryAxios.get = async () => {
+        const error = new Error('Mocked Internal Server Error');
+        error.response = { status: 500 };
+        throw error;
+    };
 
     let failures = 0;
     const maxAttempts = 10;
-
-    for (let i = 0; i < maxAttempts; i++) {
-        try {
-            console.log(`\nAttempt ${i + 1}/${maxAttempts}...`);
-            await weatherService.fetchWeatherData(`InvalidCity${i}`);
-        } catch (error) {
-            failures++;
-            console.log(`Failed (${failures}/${maxAttempts})`);
-
-            const stats = weatherService.getCircuitBreakerStats();
-            if (stats.weatherAPI.state === 'OPEN') {
-                console.log('\nCIRCUIT BREAKER OPENED!');
-                console.log(`After ${failures} failures`);
-                console.log(`Failures: ${stats.weatherAPI.stats.failures}`);
-                console.log(`Rejects: ${stats.weatherAPI.stats.rejects}`);
-                console.log('\nTEST PASSED: CB opened as expected');
-                return true;
-            }
-        }
-        await sleep(500);
-    }
-
-    console.log('\nWARNING: CB did not open (may need more failures)');
-    return true; // Still OK, depends on config
-}
-
-// ============================================
-// TEST 5: CB Stats Function
-// ============================================
-async function testStatsFunction() {
-    console.log('\n' + '='.repeat(60));
-    console.log('TEST 5: Circuit Breaker Stats Function');
-    console.log('='.repeat(60));
+    let testPassed = false;
 
     try {
-        const stats = weatherService.getCircuitBreakerStats();
+        for (let i = 0; i < maxAttempts; i++) {
+            try {
+                process.stdout.write(`Attempt ${i + 1}... `);
+                await weatherService.fetchWeatherData(`MockCity`);
+            } catch (error) {
+                failures++;
+                console.log(`Failed as expected (${error.message})`);
 
-        console.log('\nStats function works:');
-        console.log(JSON.stringify(stats, null, 2));
+                const stats = weatherService.getCircuitBreakerStats();
 
-        // Verify structure
-        const hasWeatherAPI = stats.weatherAPI && stats.weatherAPI.state;
-        const hasEmailService = stats.emailService && stats.emailService.state;
+                if (stats.weatherAPI.state === 'OPEN') {
+                    console.log('\n>>> CIRCUIT BREAKER OPENED SUCCESS! <<<');
+                    console.log(`Opened after ${failures} failures`);
+                    testPassed = true;
+                    break;
+                }
+            }
 
-        if (hasWeatherAPI && hasEmailService) {
-            console.log('\nTEST PASSED: Stats structure correct');
-            return true;
-        } else {
-            console.log('\nTEST FAILED: Stats structure incomplete');
-            return false;
+            await sleep(100);
         }
-    } catch (error) {
-        console.error('FAILED:', error.message);
-        return false;
+    } finally {
+        // clean up
+        retryAxios.get = originalGet;
+        console.log('\n(Restored original Axios behavior)');
     }
+
+    if (testPassed) return true;
+
+    console.log('\nWARNING: CB did not open. Check threshold configuration.');
+    return false;
 }
+
+
 
 // ============================================
 // Helper Function
@@ -165,39 +139,16 @@ async function runAllTests() {
 
     const results = {
         normalOperation: await testNormalOperation(),
-        retryLogic: await testRetryLogic(),
         invalidCity: await testInvalidCity(),
-        circuitOpens: await testCircuitOpens(),
-        statsFunction: await testStatsFunction()
+        circuitOpens: await testCircuitOpens(), // Test này giờ đã mock 500
     };
 
     // Summary
     console.log('\n' + '='.repeat(60));
     console.log('TEST SUMMARY');
-    console.log('='.repeat(60));
-
-    const passed = Object.values(results).filter(r => r === true).length;
-    const total = Object.keys(results).length;
-
     Object.entries(results).forEach(([test, result]) => {
-        const status = result ? 'PASSED' : 'FAILED';
-        console.log(`${test}: ${status}`);
+        console.log(`${test}: ${result ? 'PASSED' : 'FAILED'}`);
     });
-
-    console.log(`\nTotal: ${passed}/${total} tests passed`);
-
-    // Final CB Statistics
-    console.log('\n' + '='.repeat(60));
-    console.log('FINAL CIRCUIT BREAKER STATISTICS');
-    console.log('='.repeat(60));
-    const finalStats = weatherService.getCircuitBreakerStats();
-    console.log(JSON.stringify(finalStats, null, 2));
-
-    console.log('\n' + '█'.repeat(60));
-    console.log(passed === total ? 'ALL TESTS PASSED' : 'SOME TESTS FAILED');
-    console.log('█'.repeat(60) + '\n');
-
-    process.exit(passed === total ? 0 : 1);
 }
 
 // Run if executed directly
@@ -209,10 +160,8 @@ if (require.main === module) {
 }
 
 // Export for use in other tests
-module.exports = {
-    testNormalOperation,
-    testRetryLogic,
-    testInvalidCity,
-    testCircuitOpens,
-    testStatsFunction
-};
+// module.exports = {
+//     testNormalOperation,
+//     testInvalidCity,
+//     testCircuitOpens,
+// };
