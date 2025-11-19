@@ -51,20 +51,22 @@ const calcAvg = (avg, cnt, curr) => (avg * (cnt - 1) + curr) / cnt;
  * Will be wrapped by circuit breaker, and use retryAxios instead for retry pattern
  */
 async function fetchWeatherDataCore(city) {
-  console.log(`Fetching weather data for: ${city}`);
+  console.log(`[API Call] Fetching weather data for: ${city}`);
   try {
     const response = await retryAxios.get(
       `http://api.openweathermap.org/data/2.5/weather?q=${city}&appid=${API_KEY}&units=metric`
     );
-    console.log(`Successfully fetched data for ${city}`);
+    console.log(`[API Success] ${city}: ${response.data.main.temp}°C`);
     return response.data;
   } catch (error) {
     if (error.response) {
       const status = error.response.status;
+      console.log(`[API Error ${status}] ${city}`);
       if (status === 404) {
-        throw new Error(`City "${city}" not found in OpenWeatherMap`);
+        // No throw here -> don't trigger cb
+        return { error: 'CITY_NOT_FOUND', city, status: 404 };
       } else if (status === 401) {
-        throw new Error('Invalid API key');
+        return { error: 'INVALID_API_KEY', status: 401 };
       } else if (status === 429) {
         throw new Error('Rate limit exceeded - too many requests to OpenWeatherMap API');
       } else {
@@ -82,6 +84,14 @@ exports.fetchWeatherDataCore = fetchWeatherDataCore;
 exports.fetchWeatherData = async (city) => {
   try {
     const data = await weatherCircuitBreaker.fire(city)
+
+    if (data?.error === 'CITY_NOT_FOUND') {
+      throw new Error(`City "${city}" not found in OpenWeatherMap`);
+    }
+    if (data?.error === 'INVALID_API_KEY') {
+      throw new Error('Invalid API key');
+    }
+
     return data
   } catch (error) {
     if (error.message && error.message.includes('Breaker is open')) {

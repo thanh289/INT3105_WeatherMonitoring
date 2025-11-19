@@ -44,32 +44,32 @@ axiosRetry.default(retryAxios, {
         if (error.response) {
             const status = error.response.status;
 
-            // Rate limiting (OpenWeatherMap returns 429)
-            if (status === 429) {
-                console.log('Rate limited (429) - retry with backoff');
-                return true;
+            // 4xx Client Errors - NO retry
+            if (status >= 400 && status < 500) {
+                // Special case: 429 rate limit - retry with backoff
+                if (status === 429) {
+                    console.log('Rate limited (429) - will retry with backoff');
+                    return true;
+                }
+
+                // Other 4xx - NO retry (404, 401, etc.)
+                console.log(`Client error (${status}) - will NOT retry`);
+                return false;
             }
 
-            // Server errors (5xx) - server might be temporarily down
+            // 5xx Server Errors - retry
             if (status >= 500 && status < 600) {
-                console.log(`Server error (${status}) - retry`);
+                if (status === 503) {
+                    console.log('Service unavailable (503) - retry');
+                    return true;
+                }
+                console.log(`Server error (${status}) - will retry`);
                 return true;
             }
 
-            // Too Many Requests
-            if (status === 503) {
-                console.log('Service unavailable (503) - retry');
-                return true;
-            }
         }
 
-        // No retry on 4xx errors
-        // 404 = City not found
-        // 401 = Invalid API key
-        if (error.response && error.response.status >= 400 && error.response.status < 500) {
-            console.log(`Client error (${error.response.status}) - NOT retry`);
-            return false;
-        }
+
 
         return false;
     },
