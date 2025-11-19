@@ -30,33 +30,17 @@ const emailCircuitBreaker = createCircuitBreaker(
   }
 );
 
-/**
- * @description Utility function to compute a running average
- * without storing all historical values.
- *
- * @param {number} avg - Current average value
- * @param {number} cnt - Total number of recorded entries (including the new one)
- * @param {number} curr - New data value to be included
- * @returns {number} The updated average
- *
- * @example
- * // Current avg = 30 after 4 samples, new value = 34
- * calcAvg(30, 5, 34) -> 30.8
- */
-const calcAvg = (avg, cnt, curr) => (avg * (cnt - 1) + curr) / cnt;
-
 
 /**
  * @description Core function to fetch weather data with city. 
  * Will be wrapped by circuit breaker, and use retryAxios instead for retry pattern
  */
 async function fetchWeatherDataCore(city) {
-  console.log(`[API Call] Fetching weather data for: ${city}`);
   try {
     const response = await retryAxios.get(
       `http://api.openweathermap.org/data/2.5/weather?q=${city}&appid=${API_KEY}&units=metric`
     );
-    console.log(`[API Success] ${city}: ${response.data.main.temp}°C`);
+    // console.log(`[API Success] ${city}: ${response.data.main.temp}°C`);
     return response.data;
   } catch (error) {
     if (error.response) {
@@ -95,10 +79,8 @@ exports.fetchWeatherData = async (city) => {
     return data
   } catch (error) {
     if (error.message && error.message.includes('Breaker is open')) {
-      const retryAfter = weatherCircuitBreaker.options.resetTimeout / 1000
-      console.error(`Circuit is OPEN for OpenWeatherMap API`);
-      console.error(`Will retry in ${retryAfter} seconds...`);
-      throw new Error('Weather service temporarily unavailable.');
+      // console.error(`Circuit is OPEN for OpenWeatherMap API`);
+      throw new Error('Service Unavailable (Circuit Open)');
     }
     // Re=throw other error
     throw error;

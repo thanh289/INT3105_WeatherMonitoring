@@ -1,25 +1,15 @@
 const axios = require('axios');
 const axiosRetry = require('axios-retry');
 
-/**
- * Configure axios with retry logic
- * 
- * 1st attempt: Immediate
- * 2nd attempt: Wait ~1 second (exponential backoff)
- * 3rd attempt: Wait ~2 seconds
- * 4th attempt: Wait ~4 seconds (if retries = 3)
- */
-
 
 const retryAxios = axios.create({
     timeout: 10000, // 10 second timeout per request
 });
 
-// Configure retry behavior
-axiosRetry.default(retryAxios, {
-    retries: 3, // Total of 4 attempts (1 original + 3 retries)
 
-    // Exponential backoff: delay doubles each time
+axiosRetry.default(retryAxios, {
+    retries: 3, // Total of 4 attempts 
+
     retryDelay: (retryCount, error) => {
         // Use full jitter strategy for better retry
         const baseDelay = Math.pow(2, retryCount) * 1000; // 1s, 2s, 4s, 8s
@@ -28,42 +18,37 @@ axiosRetry.default(retryAxios, {
         // Full jitter: random từ 0 đến maxDelay
         const delay = Math.random() * maxDelay;
 
-        console.log(`Retry ${retryCount} after ${delay.toFixed(0)}ms (max: ${maxDelay}ms)`);
+        console.log(`[Retry ${retryCount}/3] Waiting ${delay.toFixed(0)}ms`);
         return delay;
     },
 
 
     retryCondition: (error) => {
-        // Retry on network errors
         if (axiosRetry.isNetworkOrIdempotentRequestError(error)) {
-            console.log('Network error detected - retry');
+            // console.log('Network error detected - retry');
             return true;
         }
 
-        // Retry on specific HTTP status codes
         if (error.response) {
             const status = error.response.status;
 
-            // 4xx Client Errors - NO retry
             if (status >= 400 && status < 500) {
-                // Special case: 429 rate limit - retry with backoff
                 if (status === 429) {
-                    console.log('Rate limited (429) - will retry with backoff');
+                    // console.log('Rate limited (429) - will retry with backoff');
                     return true;
                 }
 
                 // Other 4xx - NO retry (404, 401, etc.)
-                console.log(`Client error (${status}) - will NOT retry`);
+                // console.log(`Client error (${status}) - will NOT retry`);
                 return false;
             }
 
-            // 5xx Server Errors - retry
             if (status >= 500 && status < 600) {
                 if (status === 503) {
-                    console.log('Service unavailable (503) - retry');
+                    // console.log('Service unavailable (503) - retry');
                     return true;
                 }
-                console.log(`Server error (${status}) - will retry`);
+                // console.log(`Server error (${status}) - will retry`);
                 return true;
             }
 
@@ -76,10 +61,8 @@ axiosRetry.default(retryAxios, {
 
     // After all retries
     onRetry: (retryCount, error, requestConfig) => {
-        console.warn(`Retry ${retryCount} for ${requestConfig.url}`);
-
         if (retryCount === 3) {
-            console.error('Max retries reached');
+            console.error('[Max Retries] Failed to fetch data');
         }
     },
 
