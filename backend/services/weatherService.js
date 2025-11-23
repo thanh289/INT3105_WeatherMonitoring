@@ -327,3 +327,14 @@ exports.getCircuitBreakerStats = () => {
     }
   };
 };
+
+/**
+ * @description Provide basic cache statistics for health checks.
+ * Currently the app does not use an application cache, so return placeholder values.
+ */
+exports.getCacheStats = () => {
+  return {
+    hitRate: 'N/A',
+    cacheSize: 0
+  };
+};
