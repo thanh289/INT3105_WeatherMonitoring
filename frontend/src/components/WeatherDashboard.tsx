@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { Search, X } from "lucide-react";
+import { Search, X, Settings } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -11,10 +11,10 @@ import { OtherCities } from "./OtherCities";
 import { WeatherVisualization } from "./Visualization";
 import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
 import AlertForm from "./AlertForm";
+import CityManagement from "./CityManagement";
 
 import moment from "moment";
-import { CITIES } from "@/utils/weatherUtils";
-
+import { City } from "@/types/city";
 import { WeatherData } from "@/types/weather";
 
 export default function WeatherDashboard() {
@@ -27,10 +27,20 @@ export default function WeatherDashboard() {
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState("");
   const [isPopoverOpen, setIsPopoverOpen] = useState(false);
+  const [isCityManagementOpen, setIsCityManagementOpen] = useState(false);
+  const [cities, setCities] = useState<City[]>([]);
 
   useEffect(() => {
-    fetchWeatherData(city);
-  }, [city]);
+    fetchActiveCities();
+  }, []);
+
+  useEffect(() => {
+    // Wait until cities are loaded
+    if (cities.length > 0) {
+      fetchWeatherData(city);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [city, cities]);
 
   const fetchWeatherData = async (city: string) => {
     setIsLoading(true);
@@ -47,7 +57,9 @@ export default function WeatherDashboard() {
       setWeatherData(data);
 
       fetchDailySummary(city);
-      fetchOtherCitiesData();
+      if (cities.length > 0) {
+        fetchOtherCitiesData();
+      }
     } catch (error) {
       if (error instanceof Error) {
         setError(error.message);
@@ -73,10 +85,33 @@ export default function WeatherDashboard() {
     }
   };
 
+  const fetchActiveCities = async () => {
+    try {
+      const response = await fetch(`${import.meta.env.VITE_API_BASE_URL}/api/cities/active`);
+      if (!response.ok) throw new Error("Failed to fetch cities");
+      const data = await response.json();
+      setCities(data);
+
+      // If no cities found, stop loading
+      if (data.length === 0) {
+        setIsLoading(false);
+      }
+    } catch (error) {
+      console.error("Error fetching cities:", error);
+      setError("Failed to fetch cities from server");
+      setIsLoading(false);
+    }
+  };
+
   const fetchOtherCitiesData = async () => {
     try {
-      const promises = CITIES.map((city) =>
-        fetch(`${import.meta.env.VITE_API_BASE_URL}/api/weather/${city}`).then((res) =>
+      const activeCityNames = cities.map((c) => c.name);
+      if (activeCityNames.length === 0) {
+        setOtherCitiesData([]);
+        return;
+      }
+      const promises = activeCityNames.map((cityName) =>
+        fetch(`${import.meta.env.VITE_API_BASE_URL}/api/weather/${cityName}`).then((res) =>
           res.json()
         )
       );
@@ -110,6 +145,29 @@ export default function WeatherDashboard() {
     return (
       <div className="flex justify-center items-center h-screen text-red-500">
         {error}
+      </div>
+    );
+  }
+
+  if (!weatherData && cities.length === 0) {
+    return (
+      <div className="flex flex-col justify-center items-center h-screen gap-4">
+        <h2 className="text-xl font-semibold">No Cities Found</h2>
+        <p className="text-gray-600">Please add cities to start monitoring weather.</p>
+        <Popover open={isCityManagementOpen} onOpenChange={setIsCityManagementOpen}>
+          <PopoverTrigger asChild>
+            <Button variant="default">
+              <Settings className="h-4 w-4 mr-2" />
+              Manage Cities
+            </Button>
+          </PopoverTrigger>
+          <PopoverContent
+            className="w-96 p-0"
+            onInteractOutside={(e) => e.preventDefault()}
+          >
+            <CityManagement onCitiesChange={fetchActiveCities} />
+          </PopoverContent>
+        </Popover>
       </div>
     );
   }
@@ -167,6 +225,35 @@ export default function WeatherDashboard() {
               onInteractOutside={(e) => e.preventDefault()}
             >
               <AlertForm />
+            </PopoverContent>
+          </Popover>
+
+          <Popover open={isCityManagementOpen} onOpenChange={setIsCityManagementOpen}>
+            <PopoverTrigger asChild>
+              {isCityManagementOpen ? (
+                <Button
+                  variant="outline"
+                  onClick={() => setIsCityManagementOpen(false)}
+                  className="ml-2"
+                >
+                  <X className="h-4 w-4" />
+                </Button>
+              ) : (
+                <Button
+                  variant="outline"
+                  onClick={() => setIsCityManagementOpen(true)}
+                  className="ml-2"
+                >
+                  <Settings className="h-4 w-4 mr-2" />
+                  Manage Cities
+                </Button>
+              )}
+            </PopoverTrigger>
+            <PopoverContent
+              className="w-96 p-0"
+              onInteractOutside={(e) => e.preventDefault()}
+            >
+              <CityManagement onCitiesChange={fetchActiveCities} />
             </PopoverContent>
           </Popover>
 

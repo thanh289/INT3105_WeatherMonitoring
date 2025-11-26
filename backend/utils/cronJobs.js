@@ -1,50 +1,34 @@
 const cron = require("node-cron");
 const weatherService = require("../services/weatherService");
+const City = require("../models/City");
 
-const CITIES = [
-  "Hanoi",
-  "Ho Chi Minh",
-  "Haiphong",
-  "Can Tho",
-  "Bien Hoa",
-  "Hue",
-  "Nha Trang",
-  "Buon Ma Thuot",
-  "Vung Tau",
-];
 const setupCronJobs = () => {
   cron.schedule("*/5 * * * *", async () => {
-    console.log("Fetching weather data for all cities (in parallel)...");
-    console.time("Parallel daily summary calculation time");
+    console.log("Fetching weather data for all cities...");
 
-    const results = await Promise.allSettled(
-      CITIES.map((city) => weatherService.calculateDailySummary(city))
-    );
+    try {
+      // Get active cities from database
+      const activeCities = await City.find({ isActive: true });
 
-    const successfulCount = results.filter(
-      (result) => result.status === "fulfilled"
-    ).length;
-    const failedCount = results.filter(
-      (result) => result.status === "rejected"
-    ).length;
-
-    results.forEach((result, index) => {
-      if (result.status === "fulfilled") {
-        console.log(
-          `Successfully calculated daily summary for ${CITIES[index]}`
-        );
-      } else {
-        console.error(
-          `Failed to calculate daily summary for ${CITIES[index]}:`,
-          result.reason
-        );
+      if (activeCities.length === 0) {
+        console.log("No active cities found. Skipping weather fetch.");
+        return;
       }
-    });
 
-    console.log(
-      `Parallel daily summary calculation finished. Successful: ${successfulCount}, Failed: ${failedCount}`
-    );
-    console.timeEnd("Parallel daily summary calculation time");
+      for (const cityDoc of activeCities) {
+        try {
+          await weatherService.calculateDailySummary(cityDoc.name);
+        } catch (error) {
+          // No log if CB is open
+          if (error.message && error.message.includes('Service Unavailable')) {
+            return;
+          }
+          console.error(`Failed to fetch for ${cityDoc.name}:`, error.message);
+        }
+      }
+    } catch (error) {
+      console.error("Error fetching cities from database:", error.message);
+    }
   });
 };
 

@@ -1,18 +1,43 @@
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { useToast } from "@/hooks/use-toast"
-
-import { CITIES } from "../utils/weatherUtils"
+import { City } from "@/types/city"
 
 export default function AlertForm() {
   const [city, setCity] = useState('')
   const [threshold, setThreshold] = useState('')
   const [email, setEmail] = useState('')
+  const [cities, setCities] = useState<City[]>([])
+  const [isLoadingCities, setIsLoadingCities] = useState(true)
 
   const { toast } = useToast()
+
+  useEffect(() => {
+    fetchActiveCities()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  const fetchActiveCities = async () => {
+    setIsLoadingCities(true)
+    try {
+      const response = await fetch(`${import.meta.env.VITE_API_BASE_URL}/api/cities/active`)
+      if (!response.ok) throw new Error('Failed to fetch cities')
+      const data = await response.json()
+      setCities(data)
+    } catch (error) {
+      console.error('Error fetching cities:', error)
+      toast({
+        title: "Error",
+        description: "Failed to load cities",
+        variant: "destructive",
+      })
+    } finally {
+      setIsLoadingCities(false)
+    }
+  }
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -51,13 +76,19 @@ export default function AlertForm() {
         <form onSubmit={handleSubmit} className="space-y-4">
           <div className="space-y-2">
             <label htmlFor="city" className="text-sm font-medium">City</label>
-            <Select onValueChange={setCity} required>
+            <Select onValueChange={setCity} required disabled={isLoadingCities || cities.length === 0}>
               <SelectTrigger id="city">
-                <SelectValue placeholder="Select a city" />
+                <SelectValue placeholder={
+                  isLoadingCities
+                    ? "Loading cities..."
+                    : cities.length === 0
+                      ? "No cities available"
+                      : "Select a city"
+                } />
               </SelectTrigger>
               <SelectContent>
-                {CITIES.map((city) => (
-                  <SelectItem key={city} value={city}>{city}</SelectItem>
+                {cities.map((city) => (
+                  <SelectItem key={city._id} value={city.name}>{city.name}</SelectItem>
                 ))}
               </SelectContent>
             </Select>

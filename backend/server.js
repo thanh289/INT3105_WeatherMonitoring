@@ -3,9 +3,10 @@ const cors = require("cors");
 const compression = require("compression");
 require("dotenv").config();
 
-const connectDB = require("./config/database");
-const weatherRoutes = require("./routes/weatherRoutes");
-const setupCronJobs = require("./utils/cronJobs");
+const connectDB = require('./config/database');
+const weatherRoutes = require('./routes/weatherRoutes');
+const cityRoutes = require('./routes/cityRoutes');
+const setupCronJobs = require('./utils/cronJobs');
 
 const app = express();
 
@@ -42,7 +43,8 @@ app.use(express.json());
 connectDB();
 setupCronJobs();
 
-app.use("/api", weatherRoutes);
+app.use('/api', weatherRoutes);
+app.use('/api', cityRoutes);
 
 const port = process.env.PORT || 3001;
 app.listen(port, () => {

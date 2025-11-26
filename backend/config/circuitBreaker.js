@@ -1,0 +1,104 @@
+const CircuitBreaker = require('opossum');
+
+
+const defaultOptions = {
+    timeout: 10000,                    // 10 seconds - if API doesn't respond, fail
+    errorThresholdPercentage: 50,      // Open circuit if 50% of requests fail
+    resetTimeout: 30000,               // After 30s, try again (half-open)
+    rollingCountTimeout: 60000,        // Look at last 60 seconds of data
+    rollingCountBuckets: 10,           // Divide 60s into 10 buckets (6s each)
+    volumeThreshold: 5,                // Need at least 5 requests before opening
+    name: 'defaultCircuit'
+};
+
+
+const breakers = new Set();
+/**
+ * Create a circuit breaker for a specific function
+ * @param {Function} asyncFunction - The async function to protect
+ * @param {Object} options - Circuit breaker options (optional)
+ * @returns {CircuitBreaker} Configured circuit breaker
+ * FIX memory leak
+ */
+function createCircuitBreaker(asyncFunction, options = {}) {
+    const config = { ...defaultOptions, ...options };
+    const breaker = new CircuitBreaker(asyncFunction, config);
+
+    // Event listeners for monitoring
+    const listeners = {
+        open: () => {
+            console.error(`Circuit Breaker OPENED: ${config.name}`);
+        },
+        halfOpen: () => {
+            console.warn(`Circuit Breaker HALF-OPEN: ${config.name}`);
+        },
+        close: () => {
+            console.log(`Circuit Breaker CLOSED: ${config.name}`);
+        },
+        timeout: () => {
+            console.error(`Circuit Breaker TIMEOUT: ${config.name}`);
+        },
+        reject: () => {
+            // console.error(`Circuit Breaker REJECTED: ${config.name}`);
+        },
+        success: () => {
+            // console.log(`Circuit Breaker SUCCESS: ${config.name}`);
+        },
+        failure: (error) => {
+            // console.error(`Circuit Breaker FAILURE: ${config.name} - ${error.message}`);
+        }
+    };
+
+
+    Object.entries(listeners).forEach(([event, handler]) => {
+        breaker.on(event, handler);
+    });
+
+    // Add cleanup method
+    breaker.cleanup = () => {
+        Object.entries(listeners).forEach(([event, handler]) => {
+            breaker.removeListener(event, handler);
+        });
+    };
+
+    breakers.add(breaker);
+    return breaker;
+}
+
+
+/**
+ * Get circuit breaker statistics
+ * @param {CircuitBreaker} breaker - The circuit breaker instance
+ * @returns {Object} Statistics object
+ */
+function getStats(breaker) {
+    const stats = breaker.stats;
+    return {
+        state: breaker.opened ? 'OPEN' : breaker.halfOpen ? 'HALF_OPEN' : 'CLOSED',
+        totalRequests: stats.fires,
+        successfulRequests: stats.successes,
+        failedRequests: stats.failures,
+        rejectedRequests: stats.rejects,
+        timeouts: stats.timeouts,
+        successRate: stats.fires > 0
+            ? ((stats.successes / stats.fires) * 100).toFixed(2) + '%'
+            : 'N/A',
+        lastFailure: breaker.stats.latencyTimes[breaker.stats.latencyTimes.length - 1] || null
+    };
+}
+
+// Cleanup all breakers on process exit
+function cleanupAllBreakers() {
+    breakers.forEach(b => b.cleanup());
+}
+
+process.on('exit', cleanupAllBreakers);
+process.on('SIGINT', () => process.exit());
+process.on('SIGTERM', () => process.exit());
+
+module.exports = {
+    createCircuitBreaker,
+    getStats,
+    defaultOptions,
+    breakers
+};
