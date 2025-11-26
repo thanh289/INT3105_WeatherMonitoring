@@ -22,7 +22,6 @@ const mailID = process.env.MAIL_ID;
  */
 const calcAvg = (avg, cnt, curr) => (avg * (cnt - 1) + curr) / cnt;
 
-
 /**
  * @description Fetches the current weather data for a given city
  * using the OpenWeatherMap API.
@@ -38,7 +37,6 @@ exports.fetchWeatherData = async (city) => {
     throw error;
   }
 };
-
 
 /**
  * @description Fetches new weather data for a city, calculates daily averages,
@@ -58,22 +56,24 @@ exports.calculateDailySummary = async (city) => {
   this.checkAlertsAndNotify(city, weatherData.main.temp);
 
   if (existingSummary) {
-    // attibute of Mongoose
-    existingSummary.__v += 1;
+    // Increment count for running average (use __v as counter)
+    // Ensure __v is a valid number, default to 0 if undefined or NaN
+    const updateCount = (existingSummary.__v || 0) + 1;
+    existingSummary.__v = updateCount;
 
     existingSummary.avgTemp = calcAvg(
       existingSummary.avgTemp,
-      existingSummary.__v,
+      updateCount,
       weatherData.main.temp
     );
     existingSummary.avgHumidity = calcAvg(
       existingSummary.avgHumidity,
-      existingSummary.__v,
+      updateCount,
       weatherData.main.humidity
     );
     existingSummary.avgWindSpeed = calcAvg(
       existingSummary.avgWindSpeed,
-      existingSummary.__v,
+      updateCount,
       weatherData.wind.speed
     );
 
