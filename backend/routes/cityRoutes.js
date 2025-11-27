@@ -1,13 +1,19 @@
 const express = require("express");
 const router = express.Router();
 const cityController = require("../controllers/cityController");
+const { authenticate } = require("../middleware/auth");
 
-router.get("/cities", cityController.getAllCities);
-router.get("/cities/active", cityController.getActiveCities);
-router.post("/cities", cityController.addCity);
-router.post("/cities/validate", cityController.validateCity);
-router.post("/cities/initialize", cityController.initializeDefaultCities);
-router.put("/cities/:id", cityController.updateCity);
-router.delete("/cities/:id", cityController.deleteCity);
+// All city routes require authentication
+router.get("/cities", authenticate, cityController.getAllCities);
+router.get("/cities/active", authenticate, cityController.getActiveCities);
+router.post("/cities", authenticate, cityController.addCity);
+router.post("/cities/validate", authenticate, cityController.validateCity);
+router.post(
+  "/cities/initialize",
+  authenticate,
+  cityController.initializeDefaultCities
+);
+router.put("/cities/:id", authenticate, cityController.updateCity);
+router.delete("/cities/:id", authenticate, cityController.deleteCity);
 
 module.exports = router;

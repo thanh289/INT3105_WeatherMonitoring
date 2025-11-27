@@ -1,5 +1,6 @@
 import { useState, useEffect } from "react";
-import { Search, X, Settings } from "lucide-react";
+import { Search, X, Settings, LogOut, User } from "lucide-react";
+import { useAuth } from "@/contexts/AuthContext";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -18,6 +19,7 @@ import { City } from "@/types/city";
 import { WeatherData } from "@/types/weather";
 
 export default function WeatherDashboard() {
+  const { user, token, logout } = useAuth();
   const [city, setCity] = useState("Hanoi");
   const [tmp, setTmp] = useState("");
   const [isCelsius, setIsCelsius] = useState(true);
@@ -31,25 +33,36 @@ export default function WeatherDashboard() {
   const [cities, setCities] = useState<City[]>([]);
 
   useEffect(() => {
-    fetchActiveCities();
-  }, []);
+    if (token) {
+      fetchActiveCities();
+    }
+  }, [token]);
 
   useEffect(() => {
-    // Wait until cities are loaded
-    if (cities.length > 0) {
+    // Wait until cities are loaded and user is authenticated
+    if (cities.length > 0 && token) {
       fetchWeatherData(city);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [city, cities]);
+  }, [city, cities, token]);
 
   const fetchWeatherData = async (city: string) => {
     setIsLoading(true);
     setError("");
     try {
-      const response = await fetch(`${import.meta.env.VITE_API_BASE_URL}/api/weather/${city}`);
+      const headers: HeadersInit = {};
+      if (token) {
+        headers["Authorization"] = `Bearer ${token}`;
+      }
+      const response = await fetch(
+        `${import.meta.env.VITE_API_BASE_URL}/api/weather/${city}`,
+        { headers }
+      );
       if (!response.ok) {
         if (response.status === 404) {
-          throw new Error("City not found. Please check the city name and try again.");
+          throw new Error(
+            "City not found. Please check the city name and try again."
+          );
         }
         throw new Error("Failed to fetch weather data");
       }
@@ -74,7 +87,14 @@ export default function WeatherDashboard() {
 
   const fetchDailySummary = async (city: string) => {
     try {
-      const response = await fetch(`${import.meta.env.VITE_API_BASE_URL}/api/summary/${city}`);
+      const headers: HeadersInit = {};
+      if (token) {
+        headers["Authorization"] = `Bearer ${token}`;
+      }
+      const response = await fetch(
+        `${import.meta.env.VITE_API_BASE_URL}/api/summary/${city}`,
+        { headers }
+      );
       if (!response.ok) {
         throw new Error("Failed to fetch daily summary");
       }
@@ -87,7 +107,14 @@ export default function WeatherDashboard() {
 
   const fetchActiveCities = async () => {
     try {
-      const response = await fetch(`${import.meta.env.VITE_API_BASE_URL}/api/cities/active`);
+      const headers: HeadersInit = {};
+      if (token) {
+        headers["Authorization"] = `Bearer ${token}`;
+      }
+      const response = await fetch(
+        `${import.meta.env.VITE_API_BASE_URL}/api/cities/active`,
+        { headers }
+      );
       if (!response.ok) throw new Error("Failed to fetch cities");
       const data = await response.json();
       setCities(data);
@@ -110,10 +137,14 @@ export default function WeatherDashboard() {
         setOtherCitiesData([]);
         return;
       }
+      const headers: HeadersInit = {};
+      if (token) {
+        headers["Authorization"] = `Bearer ${token}`;
+      }
       const promises = activeCityNames.map((cityName) =>
-        fetch(`${import.meta.env.VITE_API_BASE_URL}/api/weather/${cityName}`).then((res) =>
-          res.json()
-        )
+        fetch(`${import.meta.env.VITE_API_BASE_URL}/api/weather/${cityName}`, {
+          headers,
+        }).then((res) => res.json())
       );
       const data: WeatherData[] = await Promise.all(promises);
       setOtherCitiesData(data);
@@ -153,8 +184,13 @@ export default function WeatherDashboard() {
     return (
       <div className="flex flex-col justify-center items-center h-screen gap-4">
         <h2 className="text-xl font-semibold">No Cities Found</h2>
-        <p className="text-gray-600">Please add cities to start monitoring weather.</p>
-        <Popover open={isCityManagementOpen} onOpenChange={setIsCityManagementOpen}>
+        <p className="text-gray-600">
+          Please add cities to start monitoring weather.
+        </p>
+        <Popover
+          open={isCityManagementOpen}
+          onOpenChange={setIsCityManagementOpen}
+        >
           <PopoverTrigger asChild>
             <Button variant="default">
               <Settings className="h-4 w-4 mr-2" />
@@ -183,8 +219,16 @@ export default function WeatherDashboard() {
   return (
     <div className="container mx-auto p-4 bg-gray-100">
       <nav className="flex justify-between items-center mb-4">
-        <h1 className="text-2xl font-bold">Weather Dashboard</h1>
-        <div className="flex items-center">
+        <div>
+          <h1 className="text-2xl font-bold">Weather Dashboard</h1>
+          {user && (
+            <p className="text-sm text-gray-600">
+              <User className="inline h-3 w-3 mr-1" />
+              {user.name} • {user.cityCount || 0}/{user.cityQuota} cities
+            </p>
+          )}
+        </div>
+        <div className="flex items-center gap-2">
           <form onSubmit={handleSearch} className="flex mr-4">
             <Input
               name="searchCity"
@@ -228,7 +272,10 @@ export default function WeatherDashboard() {
             </PopoverContent>
           </Popover>
 
-          <Popover open={isCityManagementOpen} onOpenChange={setIsCityManagementOpen}>
+          <Popover
+            open={isCityManagementOpen}
+            onOpenChange={setIsCityManagementOpen}
+          >
             <PopoverTrigger asChild>
               {isCityManagementOpen ? (
                 <Button
@@ -257,12 +304,17 @@ export default function WeatherDashboard() {
             </PopoverContent>
           </Popover>
 
-          <Switch
-            className="ml-4"
-            checked={isCelsius}
-            onCheckedChange={toggleTemperatureUnit}
-          />
+          <Switch checked={isCelsius} onCheckedChange={toggleTemperatureUnit} />
           <span className="ml-2">{isCelsius ? "°C" : "°F"}</span>
+
+          <Button
+            variant="outline"
+            onClick={logout}
+            className="ml-2"
+            title="Logout"
+          >
+            <LogOut className="h-4 w-4" />
+          </Button>
         </div>
       </nav>
 

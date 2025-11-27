@@ -3,7 +3,6 @@ const DailySummary = require("../models/DailySummary");
 const Alert = require("../models/Alert");
 const { getVietnamDate, normalizeCityName } = require("../utils/utils");
 
-
 /**
  * @description Fetches the current weather data for a specific city
  * using the OpenWeatherMap API via weatherService.
@@ -18,16 +17,15 @@ exports.getCurrentWeather = async (req, res) => {
     const weatherData = await weatherService.fetchWeatherData(normalizedCity);
     res.json(weatherData);
   } catch (error) {
-    if (error.message && error.message.includes('not found')) {
+    if (error.message && error.message.includes("not found")) {
       return res.status(404).json({
         error: "City not found. Please check the city name and try again.",
       });
     }
-    console.error('Weather fetch error:', error.message);
+    console.error("Weather fetch error:", error.message);
     res.status(500).json({ error: "Failed to fetch weather data" });
   }
 };
-
 
 /**
  * @description Retrieves the weather summary for the current day (Vietnam time)
@@ -41,9 +39,15 @@ exports.getDailySummary = async (req, res) => {
     const normalizedCity = normalizeCityName(req.params.city);
     const today = getVietnamDate();
 
+    // User must be authenticated to see summary
+    if (!req.user) {
+      return res.status(401).json({ error: "Authentication required" });
+    }
+
     const summary = await DailySummary.findOne({
       city: normalizedCity,
       date: today,
+      userId: req.user._id,
     });
     res.json(summary);
   } catch (error) {
@@ -61,15 +65,21 @@ exports.getDailySummary = async (req, res) => {
 exports.getSummaries = async (req, res) => {
   try {
     const normalizedCity = normalizeCityName(req.params.city);
+
+    // User must be authenticated to see summaries
+    if (!req.user) {
+      return res.status(401).json({ error: "Authentication required" });
+    }
+
     const summaries = await DailySummary.find({
       city: normalizedCity,
+      userId: req.user._id,
     });
     res.json(summaries);
   } catch (error) {
     res.status(500).json({ error: "Failed to fetch summaries" });
   }
 };
-
 
 /**
  * @description Creates a new weather alert for a user in the database.
@@ -82,7 +92,8 @@ exports.getSummaries = async (req, res) => {
 exports.setAlert = async (req, res) => {
   try {
     const { city, threshold, email } = req.body;
-    const alert = new Alert({ city, threshold, email });
+    const userId = req.user._id;
+    const alert = new Alert({ city, threshold, email, userId });
     await alert.save();
     res.status(200).json({ message: "Alert set successfully" });
   } catch (error) {
