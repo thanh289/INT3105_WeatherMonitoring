@@ -11,6 +11,7 @@ import { OtherCities } from "./OtherCities";
 import { WeatherVisualization } from "./Visualization";
 import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
 import AlertForm from "./AlertForm";
+import HealthCheck from "./HealthCheck";
 
 import moment from "moment";
 import { CITIES } from "@/utils/weatherUtils";
@@ -27,6 +28,7 @@ export default function WeatherDashboard() {
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState("");
   const [isPopoverOpen, setIsPopoverOpen] = useState(false);
+  const [showHealth, setShowHealth] = useState(false);
 
   useEffect(() => {
     fetchWeatherData(city);
@@ -170,6 +172,14 @@ export default function WeatherDashboard() {
             </PopoverContent>
           </Popover>
 
+          <Button
+            variant="outline"
+            className="ml-4"
+            onClick={() => setShowHealth(!showHealth)}
+          >
+            Health
+          </Button>
+
           <Switch
             className="ml-4"
             checked={isCelsius}
@@ -178,6 +188,8 @@ export default function WeatherDashboard() {
           <span className="ml-2">{isCelsius ? "°C" : "°F"}</span>
         </div>
       </nav>
+
+      {showHealth && <HealthCheck />}
 
       <main className="grid grid-cols-3 gap-4">
         <Card className="col-span-2">
