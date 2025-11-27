@@ -39,15 +39,11 @@ exports.getDailySummary = async (req, res) => {
     const normalizedCity = normalizeCityName(req.params.city);
     const today = getVietnamDate();
 
-    // User must be authenticated to see summary
-    if (!req.user) {
-      return res.status(401).json({ error: "Authentication required" });
-    }
-
+    // Return shared summary (userId = null) - same data for all users
     const summary = await DailySummary.findOne({
       city: normalizedCity,
       date: today,
-      userId: req.user._id,
+      userId: null,
     });
     res.json(summary);
   } catch (error) {
@@ -66,14 +62,10 @@ exports.getSummaries = async (req, res) => {
   try {
     const normalizedCity = normalizeCityName(req.params.city);
 
-    // User must be authenticated to see summaries
-    if (!req.user) {
-      return res.status(401).json({ error: "Authentication required" });
-    }
-
+    // Return shared summaries (userId = null) - same data for all users
     const summaries = await DailySummary.find({
       city: normalizedCity,
-      userId: req.user._id,
+      userId: null,
     });
     res.json(summaries);
   } catch (error) {

@@ -153,10 +153,75 @@ export default function WeatherDashboard() {
     }
   };
 
-  const handleSearch = (e: React.FormEvent) => {
+  const handleSearch = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (tmp) {
-      setCity(tmp);
+    if (!tmp) return;
+
+    const searchCity = tmp.trim();
+
+    // Check if city already in user's list
+    const cityExists = cities.find(
+      (c) => c.name.toLowerCase() === searchCity.toLowerCase()
+    );
+
+    if (!cityExists) {
+      // City not in list - try to add it first
+      try {
+        const headers: HeadersInit = {
+          "Content-Type": "application/json",
+        };
+        if (token) {
+          headers["Authorization"] = `Bearer ${token}`;
+        }
+
+        // Validate city with OpenWeatherMap
+        const validateResponse = await fetch(
+          `${import.meta.env.VITE_API_BASE_URL}/api/cities/validate`,
+          {
+            method: "POST",
+            headers,
+            body: JSON.stringify({ name: searchCity }),
+          }
+        );
+
+        if (!validateResponse.ok) {
+          const error = await validateResponse.json();
+          setError(error.error || "City not found in OpenWeatherMap API");
+          return;
+        }
+
+        const validationResult = await validateResponse.json();
+
+        // Add city to user's list
+        const addResponse = await fetch(
+          `${import.meta.env.VITE_API_BASE_URL}/api/cities`,
+          {
+            method: "POST",
+            headers,
+            body: JSON.stringify({ name: validationResult.name }),
+          }
+        );
+
+        if (!addResponse.ok) {
+          const error = await addResponse.json();
+          setError(error.error || "Failed to add city");
+          return;
+        }
+
+        // Refresh cities list
+        await fetchActiveCities();
+
+        // Set the new city as current
+        setCity(validationResult.name);
+        setTmp("");
+      } catch (error) {
+        console.error("Error adding city:", error);
+        setError("Failed to add city. Please try again.");
+      }
+    } else {
+      // City already exists, just switch to it
+      setCity(searchCity);
+      setTmp("");
     }
   };
 
