@@ -1,10 +1,26 @@
+/**
+ * Remove Vietnamese accents/diacritics
+ */
+const removeVietnameseAccents = (str) => {
+  return str
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "") // Remove combining diacritical marks
+    .replace(/đ/g, "d")
+    .replace(/Đ/g, "D");
+};
+
+/**
+ * Normalize city name for OpenWeatherMap API
+ * - Remove Vietnamese accents
+ * - Capitalize first letter of each word
+ */
 const normalizeCityName = (city) => {
-  return city
+  return removeVietnameseAccents(city)
     .trim()
     .toLowerCase()
-    .split(' ')
-    .map(word => word.charAt(0).toUpperCase() + word.slice(1))
-    .join(' ');
+    .split(" ")
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+    .join(" ");
 };
 
 const getVietnamDate = () => {

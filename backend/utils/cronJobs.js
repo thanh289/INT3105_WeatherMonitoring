@@ -4,11 +4,13 @@ const City = require("../models/City");
 
 const setupCronJobs = () => {
   cron.schedule("*/5 * * * *", async () => {
-    console.log("Fetching weather data for all cities (in parallel)...");
+    console.log(
+      "Fetching weather data for all users and their cities (in parallel)..."
+    );
     console.time("Parallel daily summary calculation time");
 
     try {
-      // Get active cities from database
+      // Get all active cities grouped by user
       const activeCities = await City.find({ isActive: true });
 
       if (activeCities.length === 0) {
@@ -17,9 +19,10 @@ const setupCronJobs = () => {
       }
 
       // Execute all city fetches in parallel using Promise.allSettled
+      // Pass both city name AND userId to calculateDailySummary
       const results = await Promise.allSettled(
-        activeCities.map((cityDoc) => 
-          weatherService.calculateDailySummary(cityDoc.name)
+        activeCities.map((cityDoc) =>
+          weatherService.calculateDailySummary(cityDoc.name, cityDoc.userId)
         )
       );
 
@@ -33,16 +36,20 @@ const setupCronJobs = () => {
 
       // Log individual results
       results.forEach((result, index) => {
-        const cityName = activeCities[index].name;
+        const cityDoc = activeCities[index];
+        const cityName = cityDoc.name;
+        const userId = cityDoc.userId;
         if (result.status === "fulfilled") {
-          console.log(`✓ Successfully calculated daily summary for ${cityName}`);
+          console.log(
+            `✓ Successfully calculated daily summary for ${cityName} (user: ${userId})`
+          );
         } else {
           // No log if CB is open
-          if (result.reason?.message?.includes('Service Unavailable')) {
+          if (result.reason?.message?.includes("Service Unavailable")) {
             return;
           }
           console.error(
-            `✗ Failed to calculate daily summary for ${cityName}:`,
+            `✗ Failed to calculate daily summary for ${cityName} (user: ${userId}):`,
             result.reason?.message || result.reason
           );
         }
@@ -53,7 +60,6 @@ const setupCronJobs = () => {
         `Parallel daily summary calculation finished. Successful: ${successfulCount}, Failed: ${failedCount}`
       );
       console.timeEnd("Parallel daily summary calculation time");
-
     } catch (error) {
       console.error("Error fetching cities from database:", error.message);
       console.timeEnd("Parallel daily summary calculation time");

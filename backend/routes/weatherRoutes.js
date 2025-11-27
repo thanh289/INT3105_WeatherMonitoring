@@ -1,10 +1,14 @@
 const express = require("express");
 const router = express.Router();
 const weatherController = require("../controllers/weatherController");
+const { authenticate, optionalAuth } = require("../middleware/auth");
 
-router.get("/weather/:city", weatherController.getCurrentWeather);
-router.get("/summary/:city", weatherController.getDailySummary);
-router.get("/summaries/:city", weatherController.getSummaries);
-router.post("/setAlert", weatherController.setAlert);
+// Weather data routes - require authentication
+router.get("/weather/:city", authenticate, weatherController.getCurrentWeather);
+router.get("/summary/:city", authenticate, weatherController.getDailySummary);
+router.get("/summaries/:city", authenticate, weatherController.getSummaries);
+
+// Alert route requires authentication
+router.post("/setAlert", authenticate, weatherController.setAlert);
 
 module.exports = router;

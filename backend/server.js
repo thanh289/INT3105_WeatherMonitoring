@@ -6,6 +6,7 @@ require("dotenv").config();
 const connectDB = require("./config/database");
 const weatherRoutes = require("./routes/weatherRoutes");
 const cityRoutes = require("./routes/cityRoutes");
+const authRoutes = require("./routes/authRoutes");
 const setupCronJobs = require("./utils/cronJobs");
 
 const app = express();
@@ -43,6 +44,7 @@ app.use(express.json());
 connectDB();
 setupCronJobs();
 
+app.use("/api/auth", authRoutes);
 app.use("/api", weatherRoutes);
 app.use("/api", cityRoutes);
 

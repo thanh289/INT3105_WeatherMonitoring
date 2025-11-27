@@ -21,6 +21,7 @@ import {
   ResponsiveContainer,
 } from "recharts";
 import { DailySummary } from "../types/weather";
+import { useAuth } from "@/contexts/AuthContext";
 // import { formatTemp } from '../utils/weatherUtils'
 
 interface WeatherVisualizationProps {
@@ -40,13 +41,19 @@ export const WeatherVisualization: React.FC<WeatherVisualizationProps> = ({
   city,
   isCelsius,
 }) => {
+  const { token } = useAuth();
   const [selectedMetric, setSelectedMetric] = useState("avgTemp");
   const [summaries, setSummaries] = useState<DailySummary[]>([]);
 
   const fetchSummaries = async (city: string) => {
     try {
+      const headers: HeadersInit = {};
+      if (token) {
+        headers["Authorization"] = `Bearer ${token}`;
+      }
       const response = await fetch(
-        `${import.meta.env.VITE_API_BASE_URL}/api/summaries/${city}`
+        `${import.meta.env.VITE_API_BASE_URL}/api/summaries/${city}`,
+        { headers }
       );
       if (!response.ok) {
         throw new Error("Failed to fetch daily summaries");
@@ -59,28 +66,30 @@ export const WeatherVisualization: React.FC<WeatherVisualizationProps> = ({
   };
 
   useEffect(() => {
-    fetchSummaries(city);
-  }, [city]);
+    if (token) {
+      fetchSummaries(city);
+    }
+  }, [city, token]);
 
   const formatTemp = (temp: number) => {
     const temperature = isCelsius ? temp : (temp * 9) / 5 + 32;
     return `${Math.round(temperature)}°${isCelsius ? "C" : "F"}`;
   };
 
-    const formatValue = (value: number, metric: string) => {
+  const formatValue = (value: number, metric: string) => {
     switch (metric) {
-      case 'avgTemp':
-      case 'maxTemp':
-      case 'minTemp':
-        return formatTemp(value)
-      case 'avgHumidity':
-        return `${Math.round(value)}%`
-      case 'avgWindSpeed':
-        return `${value.toFixed(1)} m/s`
+      case "avgTemp":
+      case "maxTemp":
+      case "minTemp":
+        return formatTemp(value);
+      case "avgHumidity":
+        return `${Math.round(value)}%`;
+      case "avgWindSpeed":
+        return `${value.toFixed(1)} m/s`;
       default:
-        return value.toString()
+        return value.toString();
     }
-  }
+  };
 
   const sortedData = [...summaries].sort((a, b) => {
     const dateA = new Date(a.date);
@@ -129,7 +138,9 @@ export const WeatherVisualization: React.FC<WeatherVisualizationProps> = ({
             <LineChart data={chartData}>
               <CartesianGrid strokeDasharray="3 3" />
               <XAxis dataKey="date" />
-              <YAxis tickFormatter={(value) => formatValue(value, selectedMetric)} />
+              <YAxis
+                tickFormatter={(value) => formatValue(value, selectedMetric)}
+              />
               <ChartTooltip content={<ChartTooltipContent />} />
               <Line
                 type="monotone"
