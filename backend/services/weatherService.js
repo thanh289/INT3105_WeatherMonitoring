@@ -320,8 +320,7 @@ exports.calculateDailySummary = async (city, userId = null) => {
     }
 
     console.log(
-      `Updated summary for ${city} (${
-        result?.dataPointsCount || 0
+      `Updated summary for ${city} (${result?.dataPointsCount || 0
       } data points)`
     );
   } catch (error) {
@@ -338,16 +337,16 @@ exports.getCircuitBreakerStats = () => {
       state: weatherCircuitBreaker.opened
         ? "OPEN"
         : weatherCircuitBreaker.halfOpen
-        ? "HALF_OPEN"
-        : "CLOSED",
+          ? "HALF_OPEN"
+          : "CLOSED",
       stats: weatherCircuitBreaker.stats,
     },
     emailService: {
       state: emailCircuitBreaker.opened
         ? "OPEN"
         : emailCircuitBreaker.halfOpen
-        ? "HALF_OPEN"
-        : "CLOSED",
+          ? "HALF_OPEN"
+          : "CLOSED",
       stats: emailCircuitBreaker.stats,
     },
   };
