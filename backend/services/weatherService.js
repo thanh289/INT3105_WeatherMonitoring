@@ -10,6 +10,7 @@ const API_KEY = process.env.OPENWEATHERMAP_API_KEY;
 const mailID = process.env.MAIL_ID;
 const WeatherCache = require("../models/WeatherCache");
 const CACHE_TTL_SECONDS = parseInt(process.env.CACHE_TTL_SECONDS || "300", 10); // default 5 minutes
+const cacheMetrics = require("../utils/cacheMetrics");
 
 const weatherCircuitBreaker = createCircuitBreaker(fetchWeatherDataCore, {
   name: "OpenWeatherMapAPI",
@@ -102,11 +103,23 @@ exports.fetchWeatherData = async (city) => {
       try {
         const cached = await WeatherCache.findOne({ city: keyCity });
         if (cached && cached.data) {
+          // record cache hit
+          try {
+            cacheMetrics.incrementHit();
+          } catch (e) {
+            /* ignore */
+          }
           // mark that this was served from cache
           const fallback = Object.assign({}, cached.data);
           fallback._from_cache = true;
           fallback._cachedAt = cached.updatedAt;
           return fallback;
+        }
+        // record cache miss when cb is open but no cache
+        try {
+          cacheMetrics.incrementMiss();
+        } catch (e) {
+          /* ignore */
         }
       } catch (cacheErr) {
         console.warn(
