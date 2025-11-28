@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { Search, X, Settings, LogOut, User } from "lucide-react";
+import { Search, X, Settings, LogOut, User, Lock } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -13,13 +13,14 @@ import { WeatherVisualization } from "./Visualization";
 import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
 import AlertForm from "./AlertForm";
 import CityManagement from "./CityManagement";
+import AuthPage from "./AuthPage";
 
 import moment from "moment";
 import { City } from "@/types/city";
 import { WeatherData } from "@/types/weather";
 
 export default function WeatherDashboard() {
-  const { user, token, logout } = useAuth();
+  const { user, token, logout, isAuthenticated, isGuest } = useAuth();
   const [city, setCity] = useState("Hanoi");
   const [tmp, setTmp] = useState("");
   const [isCelsius, setIsCelsius] = useState(true);
@@ -31,20 +32,47 @@ export default function WeatherDashboard() {
   const [isPopoverOpen, setIsPopoverOpen] = useState(false);
   const [isCityManagementOpen, setIsCityManagementOpen] = useState(false);
   const [cities, setCities] = useState<City[]>([]);
+  const [showLoginPrompt, setShowLoginPrompt] = useState(false);
 
   useEffect(() => {
-    if (token) {
+    if (isAuthenticated && token) {
       fetchActiveCities();
+    } else if (isGuest) {
+      fetchGuestCities();
     }
-  }, [token]);
+  }, [token, isAuthenticated, isGuest]);
 
   useEffect(() => {
-    // Wait until cities are loaded and user is authenticated
-    if (cities.length > 0 && token) {
+    // Wait until cities are loaded
+    if (cities.length > 0) {
       fetchWeatherData(city);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [city, cities, token]);
+  }, [city, cities]);
+
+  const fetchGuestCities = async () => {
+    try {
+      const response = await fetch(
+        `${import.meta.env.VITE_API_BASE_URL}/api/guest/cities`
+      );
+      if (!response.ok) {
+        throw new Error("Failed to fetch guest cities");
+      }
+      const data = await response.json();
+      setCities(data);
+    } catch (error) {
+      console.error("Error fetching guest cities:", error);
+      // Fallback to default cities if API fails
+      setCities([
+        { name: "Hanoi", isActive: true },
+        { name: "Ho Chi Minh City", isActive: true },
+        { name: "Da Nang", isActive: true },
+        { name: "New York", isActive: true },
+        { name: "London", isActive: true },
+        { name: "Tokyo", isActive: true },
+      ]);
+    }
+  };
 
   const fetchWeatherData = async (city: string) => {
     setIsLoading(true);
@@ -153,6 +181,14 @@ export default function WeatherDashboard() {
     }
   };
 
+  const handleLoginPrompt = (feature: string) => {
+    setShowLoginPrompt(true);
+  };
+
+  const toggleTemperatureUnit = () => {
+    setIsCelsius(!isCelsius);
+  };
+
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault();
     if (!tmp) return;
@@ -162,10 +198,6 @@ export default function WeatherDashboard() {
     // Just switch to the searched city (view only, no auto-add)
     setCity(searchCity);
     setTmp("");
-  };
-
-  const toggleTemperatureUnit = () => {
-    setIsCelsius(!isCelsius);
   };
 
   if (isLoading) {
@@ -225,10 +257,18 @@ export default function WeatherDashboard() {
       <nav className="flex justify-between items-center mb-4">
         <div>
           <h1 className="text-2xl font-bold">Weather Dashboard</h1>
-          {user && (
+          {isAuthenticated && user ? (
             <p className="text-sm text-gray-600">
               <User className="inline h-3 w-3 mr-1" />
               {user.name} • {user.cityCount || 0}/{user.cityQuota} cities
+            </p>
+          ) : (
+            <p className="text-sm text-gray-600">
+              <span className="inline-flex items-center">
+                <span className="text-blue-600 font-medium">Guest Mode</span>
+                <span className="mx-2">•</span>
+                <span>Limited features available</span>
+              </span>
             </p>
           )}
         </div>
@@ -252,28 +292,41 @@ export default function WeatherDashboard() {
           </form>
           <Popover open={isPopoverOpen} onOpenChange={setIsPopoverOpen}>
             <PopoverTrigger asChild>
-              {isPopoverOpen ? (
-                <Button
-                  variant="outline"
-                  onClick={() => setIsPopoverOpen(false)}
-                >
-                  <X className="h-4 w-4" />
-                </Button>
+              {isAuthenticated ? (
+                isPopoverOpen ? (
+                  <Button
+                    variant="outline"
+                    onClick={() => setIsPopoverOpen(false)}
+                  >
+                    <X className="h-4 w-4" />
+                  </Button>
+                ) : (
+                  <Button
+                    variant="outline"
+                    onClick={() => setIsPopoverOpen(true)}
+                  >
+                    Set Alert
+                  </Button>
+                )
               ) : (
                 <Button
                   variant="outline"
-                  onClick={() => setIsPopoverOpen(true)}
+                  onClick={() => handleLoginPrompt("alerts")}
+                  className="text-gray-500"
                 >
+                  <Lock className="h-4 w-4 mr-2" />
                   Set Alert
                 </Button>
               )}
             </PopoverTrigger>
-            <PopoverContent
-              className="w-auto p-0"
-              onInteractOutside={(e) => e.preventDefault()}
-            >
-              <AlertForm />
-            </PopoverContent>
+            {isAuthenticated && (
+              <PopoverContent
+                className="w-auto p-0"
+                onInteractOutside={(e) => e.preventDefault()}
+              >
+                <AlertForm />
+              </PopoverContent>
+            )}
           </Popover>
 
           <Popover
@@ -281,44 +334,69 @@ export default function WeatherDashboard() {
             onOpenChange={setIsCityManagementOpen}
           >
             <PopoverTrigger asChild>
-              {isCityManagementOpen ? (
-                <Button
-                  variant="outline"
-                  onClick={() => setIsCityManagementOpen(false)}
-                  className="ml-2"
-                >
-                  <X className="h-4 w-4" />
-                </Button>
+              {isAuthenticated ? (
+                isCityManagementOpen ? (
+                  <Button
+                    variant="outline"
+                    onClick={() => setIsCityManagementOpen(false)}
+                    className="ml-2"
+                  >
+                    <X className="h-4 w-4" />
+                  </Button>
+                ) : (
+                  <Button
+                    variant="outline"
+                    onClick={() => setIsCityManagementOpen(true)}
+                    className="ml-2"
+                  >
+                    <Settings className="h-4 w-4 mr-2" />
+                    Manage Cities
+                  </Button>
+                )
               ) : (
                 <Button
                   variant="outline"
-                  onClick={() => setIsCityManagementOpen(true)}
-                  className="ml-2"
+                  onClick={() => handleLoginPrompt("city-management")}
+                  className="text-gray-500 ml-2"
                 >
                   <Settings className="h-4 w-4 mr-2" />
                   Manage Cities
                 </Button>
               )}
             </PopoverTrigger>
-            <PopoverContent
-              className="w-96 p-0"
-              onInteractOutside={(e) => e.preventDefault()}
-            >
-              <CityManagement onCitiesChange={fetchActiveCities} />
-            </PopoverContent>
+            {isAuthenticated && (
+              <PopoverContent
+                className="w-96 p-0"
+                onInteractOutside={(e) => e.preventDefault()}
+              >
+                <CityManagement onCitiesChange={fetchActiveCities} />
+              </PopoverContent>
+            )}
           </Popover>
 
           <Switch checked={isCelsius} onCheckedChange={toggleTemperatureUnit} />
           <span className="ml-2">{isCelsius ? "°C" : "°F"}</span>
 
-          <Button
-            variant="outline"
-            onClick={logout}
-            className="ml-2"
-            title="Logout"
-          >
-            <LogOut className="h-4 w-4" />
-          </Button>
+          {isAuthenticated ? (
+            <Button
+              variant="outline"
+              onClick={logout}
+              className="ml-2"
+              title="Logout"
+            >
+              <LogOut className="h-4 w-4" />
+            </Button>
+          ) : (
+            <>
+              <Button
+                variant="default"
+                onClick={() => setShowLoginPrompt(true)}
+                className="ml-2"
+              >
+                Login
+              </Button>
+            </>
+          )}
         </div>
       </nav>
 
@@ -380,6 +458,15 @@ export default function WeatherDashboard() {
         />
       </main>
       <WeatherVisualization city={city} isCelsius={isCelsius} />
+
+      {/* Login Prompt Dialog */}
+      {showLoginPrompt && (
+        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
+          <div className="bg-white rounded-lg p-6 max-w-md w-full mx-4">
+            <AuthPage onClose={() => setShowLoginPrompt(false)} />
+          </div>
+        </div>
+      )}
     </div>
   );
 }

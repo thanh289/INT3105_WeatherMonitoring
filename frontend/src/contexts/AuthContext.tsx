@@ -13,12 +13,14 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   const [user, setUser] = useState<User | null>(null);
   const [token, setToken] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [isGuestMode, setIsGuestMode] = useState(false);
 
   // Load token from localStorage on mount
   useEffect(() => {
     const loadAuth = async () => {
       const storedToken = localStorage.getItem("token");
       const storedUser = localStorage.getItem("user");
+      const guestMode = localStorage.getItem("guestMode");
 
       if (storedToken && storedUser) {
         setToken(storedToken);
@@ -29,12 +31,16 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
           await fetchProfile(storedToken);
         } catch (error) {
           // Token invalid, clear auth
-          console.error("Token verification failed:", error);
           setToken(null);
           setUser(null);
           localStorage.removeItem("token");
           localStorage.removeItem("user");
         }
+      } else if (guestMode === "true") {
+        setIsGuestMode(true);
+      } else {
+        setIsGuestMode(true);
+        localStorage.setItem("guestMode", "true");
       }
       setIsLoading(false);
     };
@@ -105,15 +111,27 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     const data: LoginResponse = await response.json();
     setToken(data.token);
     setUser(data.user);
+    setIsGuestMode(false);
     localStorage.setItem("token", data.token);
     localStorage.setItem("user", JSON.stringify(data.user));
+    localStorage.removeItem("guestMode");
   };
 
   const logout = () => {
     setToken(null);
     setUser(null);
+    setIsGuestMode(true);
     localStorage.removeItem("token");
     localStorage.removeItem("user");
+    localStorage.setItem("guestMode", "true");
+  };
+
+  const continueAsGuest = () => {
+    setIsLoading(false);
+    setToken(null);
+    setUser(null);
+    setIsGuestMode(true);
+    localStorage.setItem("guestMode", "true");
   };
 
   const value: AuthContextType = {
@@ -122,7 +140,9 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     login,
     register,
     logout,
+    continueAsGuest,
     isAuthenticated: !!token && !!user,
+    isGuest: isGuestMode,
     isLoading,
   };
 

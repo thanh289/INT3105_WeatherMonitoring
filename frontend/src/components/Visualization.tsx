@@ -22,7 +22,6 @@ import {
 } from "recharts";
 import { DailySummary } from "../types/weather";
 import { useAuth } from "@/contexts/AuthContext";
-// import { formatTemp } from '../utils/weatherUtils'
 
 interface WeatherVisualizationProps {
   city: string;
