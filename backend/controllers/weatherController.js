@@ -92,3 +92,26 @@ exports.setAlert = async (req, res) => {
     res.status(500).json({ message: "Error setting alert" });
   }
 };
+
+/**
+ * @description Get default cities for guest users who are not logged in
+ * @route GET /api/guest/cities
+ * @returns {Array} Array of default cities
+ */
+exports.getGuestCities = async (req, res) => {
+  try {
+    const defaultCities = [
+      "Hanoi",
+      "Ho Chi Minh City",
+      "Da Nang",
+      "Hai Phong",
+      "Can Tho",
+      "New York",
+      "London",
+      "Tokyo",
+    ];
+    res.json(defaultCities.map((city) => ({ name: city, isActive: true })));
+  } catch (error) {
+    res.status(500).json({ error: "Failed to fetch guest cities" });
+  }
+};

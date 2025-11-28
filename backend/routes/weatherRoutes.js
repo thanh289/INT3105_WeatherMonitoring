@@ -6,10 +6,13 @@ const mongoose = require("mongoose");
 const healthCheck = require("../config/healthCheck");
 const { authenticate, optionalAuth } = require("../middleware/auth");
 
-// Weather data routes - require authentication
-router.get("/weather/:city", authenticate, weatherController.getCurrentWeather);
-router.get("/summary/:city", authenticate, weatherController.getDailySummary);
-router.get("/summaries/:city", authenticate, weatherController.getSummaries);
+// Weather data routes - allow guest access with optional auth
+router.get("/weather/:city", optionalAuth, weatherController.getCurrentWeather);
+router.get("/summary/:city", optionalAuth, weatherController.getDailySummary);
+router.get("/summaries/:city", optionalAuth, weatherController.getSummaries);
+
+// Public route for default cities (guest mode)
+router.get("/guest/cities", weatherController.getGuestCities);
 
 // Alert route requires authentication
 router.post("/setAlert", authenticate, weatherController.setAlert);
