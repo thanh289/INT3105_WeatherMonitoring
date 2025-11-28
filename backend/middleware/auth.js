@@ -79,9 +79,30 @@ const optionalAuth = async (req, res, next) => {
   }
 };
 
+/**
+ * Admin middleware - check if user is admin
+ */
+const requireAdmin = async (req, res, next) => {
+  try {
+    if (!req.user) {
+      return res.status(401).json({ error: "Authentication required" });
+    }
+
+    if (req.user.role !== "admin") {
+      return res.status(403).json({ error: "Admin access required" });
+    }
+
+    next();
+  } catch (error) {
+    console.error("Admin middleware error:", error);
+    res.status(403).json({ error: "Authorization failed" });
+  }
+};
+
 module.exports = {
   generateToken,
   verifyToken,
   authenticate,
   optionalAuth,
+  requireAdmin,
 };

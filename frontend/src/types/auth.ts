@@ -3,6 +3,7 @@ export interface User {
   email: string;
   name: string;
   cityQuota: number;
+  role: "user" | "admin";
   cityCount?: number;
   alertCount?: number;
   lastLogin?: string;
