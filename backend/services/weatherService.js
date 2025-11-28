@@ -8,31 +8,26 @@ const { retryAxios } = require("../config/retryConfig");
 
 const API_KEY = process.env.OPENWEATHERMAP_API_KEY;
 const mailID = process.env.MAIL_ID;
+const WeatherCache = require("../models/WeatherCache");
+const CACHE_TTL_SECONDS = parseInt(process.env.CACHE_TTL_SECONDS || "300", 10); // default 5 minutes
 
-const weatherCircuitBreaker = createCircuitBreaker(
-  fetchWeatherDataCore,
-  {
-    name: 'OpenWeatherMapAPI',
-    timeout: 15000,
-    volumeThreshold: 3,
-  }
-);
+const weatherCircuitBreaker = createCircuitBreaker(fetchWeatherDataCore, {
+  name: "OpenWeatherMapAPI",
+  timeout: 15000,
+  volumeThreshold: 3,
+});
 
-const emailCircuitBreaker = createCircuitBreaker(
-  sendEmailCore,
-  {
-    timeout: 10000,
-    errorThresholdPercentage: 60,
-    resetTimeout: 60000,
-    rollingCountTimeout: 120000,
-    volumeThreshold: 2,
-    name: 'EmailService'
-  }
-);
-
+const emailCircuitBreaker = createCircuitBreaker(sendEmailCore, {
+  timeout: 10000,
+  errorThresholdPercentage: 60,
+  resetTimeout: 60000,
+  rollingCountTimeout: 120000,
+  volumeThreshold: 2,
+  name: "EmailService",
+});
 
 /**
- * @description Core function to fetch weather data with city. 
+ * @description Core function to fetch weather data with city.
  * Will be wrapped by circuit breaker, and use retryAxios instead for retry pattern
  */
 async function fetchWeatherDataCore(city) {
@@ -48,55 +43,96 @@ async function fetchWeatherDataCore(city) {
       console.log(`[API Error ${status}] ${city}`);
       if (status === 404) {
         // No throw here -> don't trigger cb
-        return { error: 'CITY_NOT_FOUND', city, status: 404 };
+        return { error: "CITY_NOT_FOUND", city, status: 404 };
       } else if (status === 401) {
-        return { error: 'INVALID_API_KEY', status: 401 };
+        return { error: "INVALID_API_KEY", status: 401 };
       } else if (status === 429) {
-        throw new Error('Rate limit exceeded - too many requests to OpenWeatherMap API');
+        throw new Error(
+          "Rate limit exceeded - too many requests to OpenWeatherMap API"
+        );
       } else {
-        throw new Error(`OpenWeatherMap API error (${status}): ${error.message}`);
+        throw new Error(
+          `OpenWeatherMap API error (${status}): ${error.message}`
+        );
       }
     }
     throw error;
   }
-};
+}
 exports.fetchWeatherDataCore = fetchWeatherDataCore;
 
 /**
- * @description Fetch weather data with CB + retry
+ * @description Fetch weather data with CB + retry and cache-aside fallback.
+ * If circuit breaker is OPEN, attempt to return cached data (shared across users).
+ * On successful upstream response, update the cache.
  */
 exports.fetchWeatherData = async (city) => {
-  try {
-    const data = await weatherCircuitBreaker.fire(city)
+  const keyCity = String(city).toLowerCase();
 
-    if (data?.error === 'CITY_NOT_FOUND') {
+  try {
+    const data = await weatherCircuitBreaker.fire(city);
+
+    if (data?.error === "CITY_NOT_FOUND") {
       throw new Error(`City "${city}" not found in OpenWeatherMap`);
     }
-    if (data?.error === 'INVALID_API_KEY') {
-      throw new Error('Invalid API key');
+    if (data?.error === "INVALID_API_KEY") {
+      throw new Error("Invalid API key");
     }
 
-    return data
-  } catch (error) {
-    if (error.message && error.message.includes('Breaker is open')) {
-      // console.error(`Circuit is OPEN for OpenWeatherMap API`);
-      throw new Error('Service Unavailable (Circuit Open)');
+    // Cache successful responses (avoid caching errors like CITY_NOT_FOUND or INVALID_API_KEY)
+    try {
+      await WeatherCache.findOneAndUpdate(
+        { city: keyCity },
+        {
+          city: keyCity,
+          data,
+          updatedAt: new Date(),
+          expiresAt: new Date(Date.now() + CACHE_TTL_SECONDS * 1000),
+        },
+        { upsert: true }
+      );
+    } catch (cacheErr) {
+      console.warn("Failed to update weather cache:", cacheErr.message);
     }
-    // Re=throw other error
+
+    return data;
+  } catch (error) {
+    // Circuit breaker open -> try to return cache-aside fallback
+    if (error.message && error.message.includes("Breaker is open")) {
+      try {
+        const cached = await WeatherCache.findOne({ city: keyCity });
+        if (cached && cached.data) {
+          // mark that this was served from cache
+          const fallback = Object.assign({}, cached.data);
+          fallback._from_cache = true;
+          fallback._cachedAt = cached.updatedAt;
+          return fallback;
+        }
+      } catch (cacheErr) {
+        console.warn(
+          "Failed to read weather cache during circuit open:",
+          cacheErr.message
+        );
+      }
+
+      // No cache available
+      throw new Error("Service Unavailable (Circuit Open)");
+    }
+
+    // Re-throw other errors
     throw error;
   }
-}
-
+};
 
 /**
- * @description Core function to send email 
+ * @description Core function to send email
  * will be wrapped by circuit breaker
  */
 async function sendEmailCore(mailOptions) {
   console.log(`Sending email to: ${mailOptions.to}`);
 
-  if (!mailID || mailID === '') {
-    throw new Error('EMAIL_NOT_CONFIGURED');
+  if (!mailID || mailID === "") {
+    throw new Error("EMAIL_NOT_CONFIGURED");
   }
 
   try {
@@ -116,13 +152,13 @@ async function sendEmailWithCB(mailOptions) {
   try {
     return await emailCircuitBreaker.fire(mailOptions);
   } catch (error) {
-    if (error.message === 'EMAIL_NOT_CONFIGURED') {
-      console.warn('Email not configured');
-      return { response: 'Email disabled' };
+    if (error.message === "EMAIL_NOT_CONFIGURED") {
+      console.warn("Email not configured");
+      return { response: "Email disabled" };
     }
-    if (error.message && error.message.includes('Breaker is open')) {
+    if (error.message && error.message.includes("Breaker is open")) {
       console.error(`Circuit is OPEN for Email Service`);
-      return { response: 'Email service temporarily unavailable' };
+      return { response: "Email service temporarily unavailable" };
     }
     throw error;
   }
@@ -151,7 +187,7 @@ exports.checkAlertsAndNotify = async (city, temperature) => {
             <li><strong>Current temperature:</strong> ${temperature}°C</li>
             <li><strong>Time:</strong> ${new Date().toLocaleString()}</li>
           </ul>
-          `
+          `,
       };
 
       try {
@@ -167,10 +203,7 @@ exports.checkAlertsAndNotify = async (city, temperature) => {
   } catch (error) {
     console.error(`Error in checkAlertsAndNotify for ${city}:`, error.message);
   }
-
 };
-
-
 
 /**
  * @description Fetches new weather data for a city, calculates daily averages,
@@ -201,14 +234,16 @@ exports.calculateDailySummary = async (city) => {
         {
           $set: {
             // Increment data points count
-            dataPointsCount: { $add: [{ $ifNull: ["$dataPointsCount", 0] }, 1] },
+            dataPointsCount: {
+              $add: [{ $ifNull: ["$dataPointsCount", 0] }, 1],
+            },
 
             // Update max/min temps
             maxTemp: {
-              $max: [{ $ifNull: ["$maxTemp", temp] }, temp]
+              $max: [{ $ifNull: ["$maxTemp", temp] }, temp],
             },
             minTemp: {
-              $min: [{ $ifNull: ["$minTemp", temp] }, temp]
+              $min: [{ $ifNull: ["$minTemp", temp] }, temp],
             },
 
             // Calculate running averages using MongoDB aggregation
@@ -216,36 +251,51 @@ exports.calculateDailySummary = async (city) => {
               $divide: [
                 {
                   $add: [
-                    { $multiply: [{ $ifNull: ["$avgTemp", temp] }, { $ifNull: ["$dataPointsCount", 0] }] },
-                    temp
-                  ]
+                    {
+                      $multiply: [
+                        { $ifNull: ["$avgTemp", temp] },
+                        { $ifNull: ["$dataPointsCount", 0] },
+                      ],
+                    },
+                    temp,
+                  ],
                 },
-                { $add: [{ $ifNull: ["$dataPointsCount", 0] }, 1] }
-              ]
+                { $add: [{ $ifNull: ["$dataPointsCount", 0] }, 1] },
+              ],
             },
 
             avgHumidity: {
               $divide: [
                 {
                   $add: [
-                    { $multiply: [{ $ifNull: ["$avgHumidity", humidity] }, { $ifNull: ["$dataPointsCount", 0] }] },
-                    humidity
-                  ]
+                    {
+                      $multiply: [
+                        { $ifNull: ["$avgHumidity", humidity] },
+                        { $ifNull: ["$dataPointsCount", 0] },
+                      ],
+                    },
+                    humidity,
+                  ],
                 },
-                { $add: [{ $ifNull: ["$dataPointsCount", 0] }, 1] }
-              ]
+                { $add: [{ $ifNull: ["$dataPointsCount", 0] }, 1] },
+              ],
             },
 
             avgWindSpeed: {
               $divide: [
                 {
                   $add: [
-                    { $multiply: [{ $ifNull: ["$avgWindSpeed", windSpeed] }, { $ifNull: ["$dataPointsCount", 0] }] },
-                    windSpeed
-                  ]
+                    {
+                      $multiply: [
+                        { $ifNull: ["$avgWindSpeed", windSpeed] },
+                        { $ifNull: ["$dataPointsCount", 0] },
+                      ],
+                    },
+                    windSpeed,
+                  ],
                 },
-                { $add: [{ $ifNull: ["$dataPointsCount", 0] }, 1] }
-              ]
+                { $add: [{ $ifNull: ["$dataPointsCount", 0] }, 1] },
+              ],
             },
 
             // Update weather condition count
@@ -255,20 +305,22 @@ exports.calculateDailySummary = async (city) => {
                 {
                   [currentCondition]: {
                     $add: [
-                      { $ifNull: [`$weatherConditions.${currentCondition}`, 0] },
-                      1
-                    ]
-                  }
-                }
-              ]
-            }
-          }
-        }
+                      {
+                        $ifNull: [`$weatherConditions.${currentCondition}`, 0],
+                      },
+                      1,
+                    ],
+                  },
+                },
+              ],
+            },
+          },
+        },
       ],
       {
         new: true,
         upsert: true,
-        setDefaultsOnInsert: true
+        setDefaultsOnInsert: true,
       }
     );
 
@@ -277,7 +329,9 @@ exports.calculateDailySummary = async (city) => {
       let maxCount = 0;
       let dominantCondition = "";
 
-      for (const [condition, count] of Object.entries(result.weatherConditions)) {
+      for (const [condition, count] of Object.entries(
+        result.weatherConditions
+      )) {
         if (count > maxCount) {
           maxCount = count;
           dominantCondition = condition;
@@ -293,14 +347,15 @@ exports.calculateDailySummary = async (city) => {
       }
     }
 
-    console.log(`Updated summary for ${city} (${result?.dataPointsCount || 0} data points)`);
-
+    console.log(
+      `Updated summary for ${city} (${
+        result?.dataPointsCount || 0
+      } data points)`
+    );
   } catch (error) {
     console.error(`Failed to calculate summary for ${city}:`, error.message);
   }
 };
-
-
 
 /**
  *  @description Get circuit breaker statistics for monitoring
@@ -308,14 +363,20 @@ exports.calculateDailySummary = async (city) => {
 exports.getCircuitBreakerStats = () => {
   return {
     weatherAPI: {
-      state: weatherCircuitBreaker.opened ? 'OPEN' :
-        weatherCircuitBreaker.halfOpen ? 'HALF_OPEN' : 'CLOSED',
-      stats: weatherCircuitBreaker.stats
+      state: weatherCircuitBreaker.opened
+        ? "OPEN"
+        : weatherCircuitBreaker.halfOpen
+        ? "HALF_OPEN"
+        : "CLOSED",
+      stats: weatherCircuitBreaker.stats,
     },
     emailService: {
-      state: emailCircuitBreaker.opened ? 'OPEN' :
-        emailCircuitBreaker.halfOpen ? 'HALF_OPEN' : 'CLOSED',
-      stats: emailCircuitBreaker.stats
-    }
+      state: emailCircuitBreaker.opened
+        ? "OPEN"
+        : emailCircuitBreaker.halfOpen
+        ? "HALF_OPEN"
+        : "CLOSED",
+      stats: emailCircuitBreaker.stats,
+    },
   };
 };
