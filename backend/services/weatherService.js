@@ -7,6 +7,7 @@ const { createCircuitBreaker } = require("../config/circuitBreaker");
 const { retryAxios } = require("../config/retryConfig");
 
 const API_KEY = process.env.OPENWEATHERMAP_API_KEY;
+const WEATHERAPI_KEY = process.env.WEATHERAPI_KEY;
 const mailID = process.env.MAIL_ID;
 
 const weatherCircuitBreaker = createCircuitBreaker(fetchWeatherDataCore, {
@@ -61,14 +62,73 @@ async function fetchWeatherDataCore(city) {
 exports.fetchWeatherDataCore = fetchWeatherDataCore;
 
 /**
- * @description Fetch weather data with CB + retry
+ * @description Fetch weather data from WeatherAPI.com as fallback
+ */
+async function fetchWeatherDataFromWeatherAPI(city) {
+  try {
+    console.log(`[WeatherAPI.com] Trying fallback for: "${city}"`);
+    const response = await retryAxios.get(
+      `http://api.weatherapi.com/v1/current.json?key=${WEATHERAPI_KEY}&q=${city}&aqi=no`
+    );
+
+    const data = response.data;
+    // Transform WeatherAPI.com format to OpenWeatherMap format
+    const transformed = {
+      name: data.location.name,
+      sys: {
+        country: data.location.country,
+        sunrise: Math.floor(new Date().setHours(6, 0, 0, 0) / 1000), // Approximate
+        sunset: Math.floor(new Date().setHours(18, 0, 0, 0) / 1000),
+      },
+      main: {
+        temp: data.current.temp_c,
+        feels_like: data.current.feelslike_c,
+        temp_min: data.current.temp_c - 2, // Approximate
+        temp_max: data.current.temp_c + 2,
+        pressure: data.current.pressure_mb,
+        humidity: data.current.humidity,
+      },
+      wind: {
+        speed: data.current.wind_kph / 3.6, // Convert kph to m/s
+        deg: data.current.wind_degree,
+      },
+      weather: [
+        {
+          main: data.current.condition.text,
+          description: data.current.condition.text.toLowerCase(),
+          icon: "01d", // Default icon
+        },
+      ],
+      clouds: { all: data.current.cloud },
+      visibility: data.current.vis_km * 1000, // Convert to meters
+      dt: data.current.last_updated_epoch,
+      timezone: data.location.tz_id,
+      _source: "weatherapi.com",
+    };
+
+    console.log(
+      `[WeatherAPI Success] ${city} -> Found as: "${transformed.name}"`
+    );
+    return transformed;
+  } catch (error) {
+    console.error(`[WeatherAPI Error] ${city}:`, error.message);
+    throw new Error(`City "${city}" not found in any weather API`);
+  }
+}
+
+/**
+ * @description Fetch weather data with CB + retry + fallback to WeatherAPI.com
  */
 exports.fetchWeatherData = async (city) => {
   try {
     const data = await weatherCircuitBreaker.fire(city);
 
     if (data?.error === "CITY_NOT_FOUND") {
-      throw new Error(`City "${city}" not found in OpenWeatherMap`);
+      // Try fallback to WeatherAPI.com
+      console.log(
+        `[Fallback] OpenWeatherMap didn't find "${city}", trying WeatherAPI.com...`
+      );
+      return await fetchWeatherDataFromWeatherAPI(city);
     }
     if (data?.error === "INVALID_API_KEY") {
       throw new Error("Invalid API key");
