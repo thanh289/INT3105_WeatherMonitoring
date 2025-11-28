@@ -39,13 +39,13 @@ function createCircuitBreaker(asyncFunction, options = {}) {
             console.error(`Circuit Breaker TIMEOUT: ${config.name}`);
         },
         reject: () => {
-            console.error(`Circuit Breaker REJECTED: ${config.name}`);
+            // console.error(`Circuit Breaker REJECTED: ${config.name}`);
         },
         success: () => {
-            console.log(`Circuit Breaker SUCCESS: ${config.name}`);
+            // console.log(`Circuit Breaker SUCCESS: ${config.name}`);
         },
         failure: (error) => {
-            console.error(`Circuit Breaker FAILURE: ${config.name} - ${error.message}`);
+            // console.error(`Circuit Breaker FAILURE: ${config.name} - ${error.message}`);
         }
     };
 

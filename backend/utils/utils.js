@@ -1,3 +1,28 @@
+/**
+ * Remove Vietnamese accents/diacritics
+ */
+const removeVietnameseAccents = (str) => {
+  return str
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "") // Remove combining diacritical marks
+    .replace(/đ/g, "d")
+    .replace(/Đ/g, "D");
+};
+
+/**
+ * Normalize city name for OpenWeatherMap API
+ * - Remove Vietnamese accents
+ * - Capitalize first letter of each word
+ */
+const normalizeCityName = (city) => {
+  return removeVietnameseAccents(city)
+    .trim()
+    .toLowerCase()
+    .split(" ")
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+    .join(" ");
+};
+
 const getVietnamDate = () => {
   const todayUTC = new Date();
   todayUTC.setHours(0, 0, 0, 0);
@@ -6,4 +31,4 @@ const getVietnamDate = () => {
   return todayICT;
 };
 
-module.exports = { getVietnamDate };
+module.exports = { getVietnamDate, normalizeCityName };

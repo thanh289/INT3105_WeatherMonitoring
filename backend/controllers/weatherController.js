@@ -1,8 +1,7 @@
 const weatherService = require("../services/weatherService");
 const DailySummary = require("../models/DailySummary");
 const Alert = require("../models/Alert");
-const { getVietnamDate } = require("../utils/utils");
-
+const { getVietnamDate, normalizeCityName } = require("../utils/utils");
 
 /**
  * @description Fetches the current weather data for a specific city
@@ -14,19 +13,19 @@ const { getVietnamDate } = require("../utils/utils");
  */
 exports.getCurrentWeather = async (req, res) => {
   try {
-    const weatherData = await weatherService.fetchWeatherData(req.params.city);
+    const normalizedCity = normalizeCityName(req.params.city);
+    const weatherData = await weatherService.fetchWeatherData(normalizedCity);
     res.json(weatherData);
   } catch (error) {
-    if (error.message && error.message.includes('not found')) {
+    if (error.message && error.message.includes("not found")) {
       return res.status(404).json({
         error: "City not found. Please check the city name and try again.",
       });
     }
-    console.error('Weather fetch error:', error.message);
+    console.error("Weather fetch error:", error.message);
     res.status(500).json({ error: "Failed to fetch weather data" });
   }
 };
-
 
 /**
  * @description Retrieves the weather summary for the current day (Vietnam time)
@@ -37,11 +36,14 @@ exports.getCurrentWeather = async (req, res) => {
  */
 exports.getDailySummary = async (req, res) => {
   try {
+    const normalizedCity = normalizeCityName(req.params.city);
     const today = getVietnamDate();
 
+    // Return shared summary (userId = null) - same data for all users
     const summary = await DailySummary.findOne({
-      city: new RegExp(`^${req.params.city}$`, "i"),
+      city: normalizedCity,
       date: today,
+      userId: null,
     });
     res.json(summary);
   } catch (error) {
@@ -58,15 +60,18 @@ exports.getDailySummary = async (req, res) => {
  */
 exports.getSummaries = async (req, res) => {
   try {
+    const normalizedCity = normalizeCityName(req.params.city);
+
+    // Return shared summaries (userId = null) - same data for all users
     const summaries = await DailySummary.find({
-      city: new RegExp(`^${req.params.city}$`, "i"),
+      city: normalizedCity,
+      userId: null,
     });
     res.json(summaries);
   } catch (error) {
     res.status(500).json({ error: "Failed to fetch summaries" });
   }
 };
-
 
 /**
  * @description Creates a new weather alert for a user in the database.
@@ -79,7 +84,8 @@ exports.getSummaries = async (req, res) => {
 exports.setAlert = async (req, res) => {
   try {
     const { city, threshold, email } = req.body;
-    const alert = new Alert({ city, threshold, email });
+    const userId = req.user._id;
+    const alert = new Alert({ city, threshold, email, userId });
     await alert.save();
     res.status(200).json({ message: "Alert set successfully" });
   } catch (error) {

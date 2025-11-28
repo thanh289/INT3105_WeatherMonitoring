@@ -2,6 +2,11 @@ const mongoose = require("mongoose");
 
 const DailySummarySchema = new mongoose.Schema({
   city: String,
+  userId: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: "User",
+    required: false, // Optional: có thể null cho shared data
+  },
   date: Date,
   avgTemp: Number,
   maxTemp: Number,
@@ -19,6 +24,7 @@ const DailySummarySchema = new mongoose.Schema({
 
 // add index for better performance
 DailySummarySchema.index({ city: 1, date: -1 });
+DailySummarySchema.index({ userId: 1, city: 1, date: -1 });
 DailySummarySchema.index({ date: -1 });
 
 module.exports = mongoose.model("DailySummary", DailySummarySchema);
