@@ -4,13 +4,10 @@ const City = require("../models/City");
 
 const setupCronJobs = () => {
   cron.schedule("*/5 * * * *", async () => {
-    console.log(
-      "Fetching weather data for all users and their cities (in parallel)..."
-    );
-    console.time("Parallel daily summary calculation time");
+    console.time("Weather fetch");
 
     try {
-      // Get all active cities grouped by user
+      // Get all active cities
       const activeCities = await City.find({ isActive: true });
 
       if (activeCities.length === 0) {
@@ -18,11 +15,14 @@ const setupCronJobs = () => {
         return;
       }
 
+      // Get unique city names (avoid duplicate API calls if multiple users track same city)
+      const uniqueCities = [...new Set(activeCities.map(c => c.name))];
+
       // Execute all city fetches in parallel using Promise.allSettled
-      // Pass both city name AND userId to calculateDailySummary
+      // Pass null for userId to create shared summary for all users
       const results = await Promise.allSettled(
-        activeCities.map((cityDoc) =>
-          weatherService.calculateDailySummary(cityDoc.name, cityDoc.userId)
+        uniqueCities.map((cityName) =>
+          weatherService.calculateDailySummary(cityName, null)
         )
       );
 
@@ -34,35 +34,17 @@ const setupCronJobs = () => {
         (result) => result.status === "rejected"
       ).length;
 
-      // Log individual results
-      results.forEach((result, index) => {
-        const cityDoc = activeCities[index];
-        const cityName = cityDoc.name;
-        const userId = cityDoc.userId;
-        if (result.status === "fulfilled") {
-          console.log(
-            `✓ Successfully calculated daily summary for ${cityName} (user: ${userId})`
-          );
-        } else {
-          // No log if CB is open
-          if (result.reason?.message?.includes("Service Unavailable")) {
-            return;
-          }
-          console.error(
-            `✗ Failed to calculate daily summary for ${cityName} (user: ${userId}):`,
-            result.reason?.message || result.reason
-          );
-        }
-      });
-
-      // Summary log
-      console.log(
-        `Parallel daily summary calculation finished. Successful: ${successfulCount}, Failed: ${failedCount}`
-      );
-      console.timeEnd("Parallel daily summary calculation time");
+      // Only log if there are failures
+      if (failedCount > 0) {
+        const failedCities = results
+          .map((result, index) => result.status === "rejected" ? uniqueCities[index] : null)
+          .filter(Boolean);
+        console.error(`Weather fetch failed for: ${failedCities.join(", ")}`);
+      }
+      console.timeEnd("Weather fetch");
     } catch (error) {
-      console.error("Error fetching cities from database:", error.message);
-      console.timeEnd("Parallel daily summary calculation time");
+      console.error("Cron job error:", error.message);
+      console.timeEnd("Weather fetch");
     }
   });
 };

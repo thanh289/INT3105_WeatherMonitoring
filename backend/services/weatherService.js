@@ -31,16 +31,13 @@ const emailCircuitBreaker = createCircuitBreaker(sendEmailCore, {
  */
 async function fetchWeatherDataCore(city) {
   try {
-    console.log(`[Weather API] Fetching data for: "${city}"`);
     const response = await retryAxios.get(
       `http://api.openweathermap.org/data/2.5/weather?q=${city}&appid=${API_KEY}&units=metric`
     );
-    console.log(`[API Success] ${city} -> Found as: "${response.data.name}"`);
     return response.data;
   } catch (error) {
     if (error.response) {
       const status = error.response.status;
-      console.log(`[API Error ${status}] ${city}`);
       if (status === 404) {
         // No throw here -> don't trigger cb
         return { error: "CITY_NOT_FOUND", city, status: 404 };
@@ -66,7 +63,6 @@ exports.fetchWeatherDataCore = fetchWeatherDataCore;
  */
 async function fetchWeatherDataFromWeatherAPI(city) {
   try {
-    console.log(`[WeatherAPI.com] Trying fallback for: "${city}"`);
     const response = await retryAxios.get(
       `http://api.weatherapi.com/v1/current.json?key=${WEATHERAPI_KEY}&q=${city}&aqi=no`
     );
@@ -106,9 +102,6 @@ async function fetchWeatherDataFromWeatherAPI(city) {
       _source: "weatherapi.com",
     };
 
-    console.log(
-      `[WeatherAPI Success] ${city} -> Found as: "${transformed.name}"`
-    );
     return transformed;
   } catch (error) {
     console.error(`[WeatherAPI Error] ${city}:`, error.message);
@@ -221,7 +214,6 @@ exports.checkAlertsAndNotify = async (city, temperature, userId = null) => {
 
         // Delete the alert after successful email delivery
         await Alert.findByIdAndDelete(alert._id);
-        console.log("Alert deleted for:", alert.email);
       } catch (error) {
         console.log("Error sending email:", error.message);
       }
@@ -409,5 +401,15 @@ exports.getCircuitBreakerStats = () => {
           : "CLOSED",
       stats: emailCircuitBreaker.stats,
     },
+  };
+};
+/**
+ * @description Provide basic cache statistics for health checks.
+ * Currently the app does not use an application cache, so return placeholder values.
+ */
+exports.getCacheStats = () => {
+  return {
+    hitRate: "N/A",
+    cacheSize: 0,
   };
 };

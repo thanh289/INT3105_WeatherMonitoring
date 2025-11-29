@@ -12,6 +12,7 @@ import { OtherCities } from "./OtherCities";
 import { WeatherVisualization } from "./Visualization";
 import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
 import AlertForm from "./AlertForm";
+import HealthCheck from "./HealthCheck";
 import CityManagement from "./CityManagement";
 import AuthPage from "./AuthPage";
 
@@ -30,6 +31,7 @@ export default function WeatherDashboard() {
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState("");
   const [isPopoverOpen, setIsPopoverOpen] = useState(false);
+  const [showHealth, setShowHealth] = useState(false);
   const [isCityManagementOpen, setIsCityManagementOpen] = useState(false);
   const [cities, setCities] = useState<City[]>([]);
   const [showLoginPrompt, setShowLoginPrompt] = useState(false);
@@ -374,6 +376,14 @@ export default function WeatherDashboard() {
             )}
           </Popover>
 
+          <Button
+            variant="outline"
+            className="ml-4"
+            onClick={() => setShowHealth(!showHealth)}
+          >
+            Health
+          </Button>
+
           <Switch checked={isCelsius} onCheckedChange={toggleTemperatureUnit} />
           <span className="ml-2">{isCelsius ? "°C" : "°F"}</span>
 
@@ -399,6 +409,8 @@ export default function WeatherDashboard() {
           )}
         </div>
       </nav>
+
+      {showHealth && <HealthCheck />}
 
       <main className="grid grid-cols-3 gap-4">
         <Card className="col-span-2">

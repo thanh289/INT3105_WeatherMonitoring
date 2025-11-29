@@ -2,6 +2,7 @@ const express = require("express");
 const cors = require("cors");
 const compression = require("compression");
 require("dotenv").config();
+const { generalLimiter, alertLimiter } = require("./config/rateLimiter");
 
 const connectDB = require("./config/database");
 const weatherRoutes = require("./routes/weatherRoutes");
@@ -41,8 +42,15 @@ app.use(
 app.use(cors(corsOptions));
 app.use(express.json());
 
+
 connectDB();
 setupCronJobs();
+
+// Apply alert-specific limiter to the alert endpoint
+app.use("/api/setAlert", alertLimiter);
+
+// Apply general limiter to all other API endpoints (health is skipped inside the limiter)
+app.use("/api", generalLimiter);
 
 app.use("/api/auth", authRoutes);
 app.use("/api", weatherRoutes);
