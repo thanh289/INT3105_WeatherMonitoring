@@ -44,6 +44,8 @@ export default function WeatherDashboard() {
       fetchActiveCities();
     } else if (isGuest) {
       fetchGuestCities();
+      // Hide health check when logged out
+      setShowHealth(false);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [token, isAuthenticated, isGuest]);
@@ -429,13 +431,15 @@ export default function WeatherDashboard() {
             )}
           </Popover>
 
-          <Button
-            variant="outline"
-            className="ml-4"
-            onClick={() => setShowHealth(!showHealth)}
-          >
-            Health
-          </Button>
+          {isAuthenticated && (
+            <Button
+              variant="outline"
+              className="ml-4"
+              onClick={() => setShowHealth(!showHealth)}
+            >
+              Health
+            </Button>
+          )}
 
           <Switch checked={isCelsius} onCheckedChange={toggleTemperatureUnit} />
           <span className="ml-2">{isCelsius ? "°C" : "°F"}</span>
@@ -463,7 +467,7 @@ export default function WeatherDashboard() {
         </div>
       </nav>
 
-      {showHealth && <HealthCheck />}
+      {showHealth && <HealthCheck isAdmin={user?.role === 'admin'} token={token || undefined} />}
 
       <main className="grid grid-cols-3 gap-4 relative">
         {isRefreshing && (
@@ -527,7 +531,7 @@ export default function WeatherDashboard() {
           setCity={setCity}
         />
       </main>
-      <WeatherVisualization city={city} isCelsius={isCelsius} />
+      {isAuthenticated && <WeatherVisualization city={city} isCelsius={isCelsius} />}
 
       {/* Login Prompt Dialog */}
       {showLoginPrompt && (

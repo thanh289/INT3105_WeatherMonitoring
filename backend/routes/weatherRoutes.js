@@ -17,10 +17,32 @@ router.get("/guest/cities", weatherController.getGuestCities);
 // Alert route requires authentication
 router.post("/setAlert", authenticate, weatherController.setAlert);
 
-// Health check endpoint
-router.get('/health', (req, res) => {
+// Health check endpoints
+// Basic health for authenticated users only (not guest)
+router.get('/health', authenticate, (req, res) => {
 	try {
-		const report = healthCheck.getHealthReport();
+		const report = healthCheck.getBasicHealth();
+		res.status(report.statusCode).json(report.body);
+	} catch (error) {
+		res.status(503).json({
+			status: 'error',
+			message: 'Unable to retrieve system status',
+			timestamp: new Date().toISOString(),
+		});
+	}
+});
+
+// Full health details for admin only
+router.get('/health/full', authenticate, (req, res) => {
+	try {
+		// Check if user is admin
+		if (req.user.role !== 'admin') {
+			return res.status(403).json({
+				error: 'Access denied. Admin privileges required.',
+			});
+		}
+
+		const report = healthCheck.getFullHealth();
 		res.status(report.statusCode).json(report.body);
 	} catch (error) {
 		res.status(503).json({

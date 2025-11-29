@@ -47,6 +47,7 @@ exports.register = async (req, res) => {
         email: user.email,
         name: user.name,
         cityQuota: user.cityQuota,
+        role: user.role,
       },
     });
   } catch (error) {
@@ -98,6 +99,7 @@ exports.login = async (req, res) => {
         email: user.email,
         name: user.name,
         cityQuota: user.cityQuota,
+        role: user.role,
         cityCount,
         lastLogin: user.lastLogin,
       },
@@ -127,6 +129,7 @@ exports.getProfile = async (req, res) => {
         email: req.user.email,
         name: req.user.name,
         cityQuota: req.user.cityQuota,
+        role: req.user.role,
         cityCount,
         alertCount,
         createdAt: req.user.createdAt,
@@ -175,6 +178,7 @@ exports.updateProfile = async (req, res) => {
         email: user.email,
         name: user.name,
         cityQuota: user.cityQuota,
+        role: user.role,
       },
     });
   } catch (error) {
