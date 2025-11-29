@@ -8,10 +8,15 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { X } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
 import { useToast } from "@/hooks/use-toast";
 
-export default function AuthPage() {
+interface AuthPageProps {
+  onClose?: () => void;
+}
+
+export default function AuthPage({ onClose }: AuthPageProps) {
   const [isLogin, setIsLogin] = useState(true);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -32,12 +37,14 @@ export default function AuthPage() {
           title: "Login successful",
           description: "Welcome back!",
         });
+        onClose?.(); // Close dialog on successful login
       } else {
         await register(email, password, name);
         toast({
           title: "Registration successful",
           description: "Your account has been created!",
         });
+        onClose?.(); // Close dialog on successful registration
       }
     } catch (error) {
       toast({
@@ -52,8 +59,24 @@ export default function AuthPage() {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-blue-50 to-blue-100 p-4">
-      <Card className="w-full max-w-md">
+    <div
+      className={`${
+        onClose ? "" : "min-h-screen"
+      } flex items-center justify-center ${
+        onClose ? "" : "bg-gradient-to-br from-blue-50 to-blue-100"
+      } p-4`}
+    >
+      <Card className="w-full max-w-md relative">
+        {onClose && (
+          <Button
+            variant="ghost"
+            size="icon"
+            className="absolute right-2 top-2 z-10"
+            onClick={onClose}
+          >
+            <X className="h-4 w-4" />
+          </Button>
+        )}
         <CardHeader>
           <CardTitle className="text-2xl font-bold text-center">
             {isLogin ? "Welcome Back" : "Create Account"}

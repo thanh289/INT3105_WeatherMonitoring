@@ -3,6 +3,7 @@ export interface User {
   email: string;
   name: string;
   cityQuota: number;
+  role: "user" | "admin";
   cityCount?: number;
   alertCount?: number;
   lastLogin?: string;
@@ -15,7 +16,9 @@ export interface AuthContextType {
   login: (email: string, password: string) => Promise<void>;
   register: (email: string, password: string, name?: string) => Promise<void>;
   logout: () => void;
+  continueAsGuest: () => void;
   isAuthenticated: boolean;
+  isGuest: boolean;
   isLoading: boolean;
 }
 
