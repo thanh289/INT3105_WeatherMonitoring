@@ -1,5 +1,6 @@
 const City = require("../models/City");
 const { normalizeCityName } = require("../utils/utils");
+const cacheManager = require("../config/cacheManager");
 
 /**
  * @description Get all cities from database
@@ -8,7 +9,12 @@ const { normalizeCityName } = require("../utils/utils");
  */
 exports.getAllCities = async (req, res) => {
   try {
-    const cities = await City.find().sort({ name: 1 });
+    const cities = await cacheManager.getCachedOrFetch(
+      "cities:all",
+      async () => {
+        return await City.find().sort({ name: 1 });
+      }
+    );
     res.json(cities);
   } catch (error) {
     console.error("Error fetching cities:", error);
@@ -23,7 +29,12 @@ exports.getAllCities = async (req, res) => {
  */
 exports.getActiveCities = async (req, res) => {
   try {
-    const cities = await City.find({ isActive: true }).sort({ name: 1 });
+    const cities = await cacheManager.getCachedOrFetch(
+      "cities:active",
+      async () => {
+        return await City.find({ isActive: true }).sort({ name: 1 });
+      }
+    );
     res.json(cities);
   } catch (error) {
     console.error("Error fetching active cities:", error);
@@ -54,6 +65,10 @@ exports.addCity = async (req, res) => {
 
     const city = new City({ name: normalizedName });
     await city.save();
+
+    // Invalidate cities cache
+    await cacheManager.invalidateCache("cities:all");
+    await cacheManager.invalidateCache("cities:active");
 
     res.status(201).json(city);
   } catch (error) {
@@ -89,6 +104,10 @@ exports.updateCity = async (req, res) => {
       return res.status(404).json({ error: "City not found" });
     }
 
+    // Invalidate cities cache
+    await cacheManager.invalidateCache("cities:all");
+    await cacheManager.invalidateCache("cities:active");
+
     res.json(city);
   } catch (error) {
     console.error("Error updating city:", error);
@@ -110,6 +129,10 @@ exports.deleteCity = async (req, res) => {
     if (!city) {
       return res.status(404).json({ error: "City not found" });
     }
+
+    // Invalidate cities cache
+    await cacheManager.invalidateCache("cities:all");
+    await cacheManager.invalidateCache("cities:active");
 
     res.json({ message: "City deleted successfully" });
   } catch (error) {

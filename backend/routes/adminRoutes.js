@@ -5,8 +5,8 @@ const {
   forceClose,
   getBreakerByName,
 } = require("../config/circuitBreaker");
-const WeatherCache = require("../models/WeatherCache");
 const cacheMetrics = require("../utils/cacheMetrics");
+const { getRedisClient } = require("../config/redis");
 
 // NOTE: For dev/testing we expose these endpoints without auth.
 // In production you should protect these routes.
@@ -35,55 +35,39 @@ router.get("/breaker/:name", (req, res) => {
   });
 });
 
-// --- Cache inspection endpoints (dev only) ---
-// GET /admin/cache/stats -> summary: total count
+// --- Redis Cache inspection endpoints (dev only) ---
+// GET /admin/cache/stats -> summary: total keys in Redis
 router.get("/cache/stats", async (req, res) => {
   try {
-    const total = await WeatherCache.countDocuments();
-    // Return only the total count here; other details (keys etc.) are available
-    // from /admin/cache and /admin/cache/metrics.
-    res.json({ total });
+    const redis = getRedisClient();
+    if (!redis) {
+      return res.status(503).json({ error: "Redis not available" });
+    }
+
+    const keys = await redis.keys("*");
+    const total = keys.length;
+
+    res.json({ total, keys: keys.slice(0, 20) }); // Show first 20 keys
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
 });
 
-// GET /admin/cache -> list (paginated)
-router.get("/cache", async (req, res) => {
-  try {
-    const limit = Math.min(parseInt(req.query.limit || "50", 10), 200);
-    const page = Math.max(parseInt(req.query.page || "1", 10), 1);
-    const skip = (page - 1) * limit;
-    const docs = await WeatherCache.find()
-      .sort({ updatedAt: -1 })
-      .skip(skip)
-      .limit(limit)
-      .lean();
-    res.json({
-      page,
-      limit,
-      count: docs.length,
-      data: docs.map((d) => ({
-        city: d.city,
-        updatedAt: d.updatedAt,
-        expiresAt: d.expiresAt,
-      })),
-    });
-  } catch (err) {
-    res.status(500).json({ error: err.message });
-  }
-});
-// GET /admin/cache/metrics -> returns hits/misses/totalRequests/hitRate/cacheSize/keys
+// GET /admin/cache/metrics -> returns hits/misses/totalRequests/hitRate from Redis
 router.get("/cache/metrics", async (req, res) => {
   try {
+    const redis = getRedisClient();
     const mem = cacheMetrics.getMetrics();
-    const cacheSize = await WeatherCache.countDocuments();
-    // return up to 20 most-recently-updated city keys
-    const recentDocs = await WeatherCache.find()
-      .sort({ updatedAt: -1 })
-      .limit(20)
-      .lean();
-    const keys = recentDocs.map((d) => d.city);
+
+    let cacheSize = 0;
+    let keys = [];
+
+    if (redis) {
+      const allKeys = await redis.keys("*");
+      cacheSize = allKeys.length;
+      keys = allKeys.slice(0, 20); // First 20 keys
+    }
+
     res.json({
       hits: mem.hits,
       misses: mem.misses,
@@ -97,17 +81,28 @@ router.get("/cache/metrics", async (req, res) => {
   }
 });
 
-// GET /admin/cache/:city -> get cache for specific city
-router.get("/cache/:city", async (req, res) => {
+// GET /admin/cache/:key -> get cache value for specific key
+router.get("/cache/:key", async (req, res) => {
   try {
-    const cityParam = req.params.city;
-    const doc = await WeatherCache.findOne({ city: cityParam }).lean();
-    if (!doc) return res.status(404).json({ error: "not found" });
+    const redis = getRedisClient();
+    if (!redis) {
+      return res.status(503).json({ error: "Redis not available" });
+    }
+
+    const key = req.params.key;
+    const cacheKey = key.startsWith("weather:") ? key : `cache:${key}`;
+
+    const value = await redis.get(cacheKey);
+    if (!value) {
+      return res.status(404).json({ error: "Key not found in cache" });
+    }
+
+    const ttl = await redis.ttl(cacheKey);
+
     return res.json({
-      city: doc.city,
-      updatedAt: doc.updatedAt,
-      expiresAt: doc.expiresAt,
-      data: doc.data,
+      key: cacheKey,
+      ttl: ttl > 0 ? ttl : "expired",
+      data: JSON.parse(value),
     });
   } catch (err) {
     res.status(500).json({ error: err.message });

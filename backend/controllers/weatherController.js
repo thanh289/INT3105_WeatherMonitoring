@@ -2,7 +2,7 @@ const weatherService = require("../services/weatherService");
 const DailySummary = require("../models/DailySummary");
 const Alert = require("../models/Alert");
 const { getVietnamDate, normalizeCityName } = require("../utils/utils");
-
+const cacheManager = require("../config/cacheManager");
 
 /**
  * @description Fetches the current weather data for a specific city
@@ -18,16 +18,15 @@ exports.getCurrentWeather = async (req, res) => {
     const weatherData = await weatherService.fetchWeatherData(normalizedCity);
     res.json(weatherData);
   } catch (error) {
-    if (error.message && error.message.includes('not found')) {
+    if (error.message && error.message.includes("not found")) {
       return res.status(404).json({
         error: "City not found. Please check the city name and try again.",
       });
     }
-    console.error('Weather fetch error:', error.message);
+    console.error("Weather fetch error:", error.message);
     res.status(500).json({ error: "Failed to fetch weather data" });
   }
 };
-
 
 /**
  * @description Retrieves the weather summary for the current day (Vietnam time)
@@ -41,12 +40,19 @@ exports.getDailySummary = async (req, res) => {
     const normalizedCity = normalizeCityName(req.params.city);
     const today = getVietnamDate();
 
-    const summary = await DailySummary.findOne({
-      city: normalizedCity,
-      date: today,
+    // Cache key includes date to auto-refresh daily
+    const cacheKey = `summary:${normalizedCity}:${today}`;
+
+    const summary = await cacheManager.getCachedOrFetch(cacheKey, async () => {
+      return await DailySummary.findOne({
+        city: normalizedCity,
+        date: today,
+      });
     });
+
     res.json(summary);
   } catch (error) {
+    console.error("Error fetching daily summary:", error);
     res.status(500).json({ error: "Failed to fetch daily summary" });
   }
 };
@@ -61,15 +67,25 @@ exports.getDailySummary = async (req, res) => {
 exports.getSummaries = async (req, res) => {
   try {
     const normalizedCity = normalizeCityName(req.params.city);
-    const summaries = await DailySummary.find({
-      city: normalizedCity,
-    });
+    const cacheKey = `summaries:${normalizedCity}`;
+
+    const summaries = await cacheManager.getCachedOrFetch(
+      cacheKey,
+      async () => {
+        return await DailySummary.find({
+          city: normalizedCity,
+        })
+          .sort({ date: -1 })
+          .limit(30); // Last 30 days
+      }
+    );
+
     res.json(summaries);
   } catch (error) {
+    console.error("Error fetching summaries:", error);
     res.status(500).json({ error: "Failed to fetch summaries" });
   }
 };
-
 
 /**
  * @description Creates a new weather alert for a user in the database.

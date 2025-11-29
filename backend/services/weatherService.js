@@ -5,12 +5,10 @@ const transporter = require("../utils/nodemailer");
 const { getVietnamDate } = require("../utils/utils");
 const { createCircuitBreaker } = require("../config/circuitBreaker");
 const { retryAxios } = require("../config/retryConfig");
+const cacheManager = require("../config/cacheManager");
 
 const API_KEY = process.env.OPENWEATHERMAP_API_KEY;
 const mailID = process.env.MAIL_ID;
-const WeatherCache = require("../models/WeatherCache");
-const CACHE_TTL_SECONDS = parseInt(process.env.CACHE_TTL_SECONDS || "300", 10); // default 5 minutes
-const cacheMetrics = require("../utils/cacheMetrics");
 
 const weatherCircuitBreaker = createCircuitBreaker(fetchWeatherDataCore, {
   name: "OpenWeatherMapAPI",
@@ -34,7 +32,7 @@ const emailCircuitBreaker = createCircuitBreaker(sendEmailCore, {
 async function fetchWeatherDataCore(city) {
   try {
     const response = await retryAxios.get(
-      `http://api.openweathermap.org/data/2.5/weather?q=${city}&appid=${API_KEY}&units=metric`
+      `https://api.openweathermap.org/data/2.5/weather?q=${city}&appid=${API_KEY}&units=metric`
     );
     // console.log(`[API Success] ${city}: ${response.data.main.temp}°C`);
     return response.data;
@@ -63,73 +61,52 @@ async function fetchWeatherDataCore(city) {
 exports.fetchWeatherDataCore = fetchWeatherDataCore;
 
 /**
- * @description Fetch weather data with CB + retry and cache-aside fallback.
- * If circuit breaker is OPEN, attempt to return cached data (shared across users).
- * On successful upstream response, update the cache.
+ * @description Fetch weather data with cache-aside pattern (delegated to cacheManager)
+ *
+ * Flow:
+ * 1. Check cache (Redis L1 → MongoDB L2)
+ * 2. If cache MISS → call API via circuit breaker
+ * 3. Write to cache (both L1 and L2)
+ * 4. On circuit breaker OPEN → fallback to cache
  */
 exports.fetchWeatherData = async (city) => {
   const keyCity = String(city).toLowerCase();
 
   try {
-    const data = await weatherCircuitBreaker.fire(city);
+    // Use cache-aside pattern via cacheManager
+    const data = await cacheManager.getCachedOrFetch(keyCity, async () => {
+      // This function only runs on cache MISS
+      const apiData = await weatherCircuitBreaker.fire(city);
 
-    if (data?.error === "CITY_NOT_FOUND") {
-      throw new Error(`City "${city}" not found in OpenWeatherMap`);
-    }
-    if (data?.error === "INVALID_API_KEY") {
-      throw new Error("Invalid API key");
-    }
+      // Handle API errors
+      if (apiData?.error === "CITY_NOT_FOUND") {
+        throw new Error(`City "${city}" not found in OpenWeatherMap`);
+      }
+      if (apiData?.error === "INVALID_API_KEY") {
+        throw new Error("Invalid API key");
+      }
 
-    // Cache successful responses (avoid caching errors like CITY_NOT_FOUND or INVALID_API_KEY)
-    try {
-      await WeatherCache.findOneAndUpdate(
-        { city: keyCity },
-        {
-          city: keyCity,
-          data,
-          updatedAt: new Date(),
-          expiresAt: new Date(Date.now() + CACHE_TTL_SECONDS * 1000),
-        },
-        { upsert: true }
-      );
-    } catch (cacheErr) {
-      console.warn("Failed to update weather cache:", cacheErr.message);
-    }
+      return apiData;
+    });
 
     return data;
   } catch (error) {
-    // Circuit breaker open -> try to return cache-aside fallback
+    // Circuit breaker OPEN → try to get from cache as fallback
     if (error.message && error.message.includes("Breaker is open")) {
-      try {
-        const cached = await WeatherCache.findOne({ city: keyCity });
-        if (cached && cached.data) {
-          // record cache hit
-          try {
-            cacheMetrics.incrementHit();
-          } catch (e) {
-            /* ignore */
-          }
-          // mark that this was served from cache
-          const fallback = Object.assign({}, cached.data);
-          fallback._from_cache = true;
-          fallback._cachedAt = cached.updatedAt;
-          return fallback;
-        }
-        // record cache miss when cb is open but no cache
-        try {
-          cacheMetrics.incrementMiss();
-        } catch (e) {
-          /* ignore */
-        }
-      } catch (cacheErr) {
-        console.warn(
-          "Failed to read weather cache during circuit open:",
-          cacheErr.message
-        );
+      console.warn(
+        `🔴 Circuit Breaker OPEN for ${keyCity}, trying cache fallback...`
+      );
+
+      const cachedData = await cacheManager.getFromCache(keyCity);
+      if (cachedData) {
+        cachedData._circuit_breaker_fallback = true;
+        console.log(`✅ [CB Fallback] Cache: ${keyCity}`);
+        return cachedData;
       }
 
       // No cache available
-      throw new Error("Service Unavailable (Circuit Open)");
+      console.error(`❌ No cache available for ${keyCity} during CB open`);
+      throw new Error("Service Unavailable (Circuit Open, No Cache Available)");
     }
 
     // Re-throw other errors

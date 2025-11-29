@@ -3,6 +3,7 @@ const cors = require("cors");
 require("dotenv").config();
 
 const connectDB = require("./config/database");
+const { initRedis } = require("./config/redis");
 const weatherRoutes = require("./routes/weatherRoutes");
 const cityRoutes = require("./routes/cityRoutes");
 const adminRoutes = require("./routes/adminRoutes");
@@ -27,7 +28,9 @@ const corsOptions = {
 app.use(cors(corsOptions));
 app.use(express.json());
 
+// Initialize database and cache
 connectDB();
+initRedis();
 setupCronJobs();
 
 app.use("/api", weatherRoutes);
