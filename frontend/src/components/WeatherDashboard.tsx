@@ -76,14 +76,20 @@ export default function WeatherDashboard() {
   // Fetch other cities data only when cities list changes, not on every city switch
   useEffect(() => {
     if (cities.length > 0) {
-      fetchOtherCitiesData();
+      // Delay initial fetch by 1 second to let main weather data load first
+      const initialFetchTimeout = setTimeout(() => {
+        fetchOtherCitiesData();
+      }, 1000);
 
-      // Auto-refresh sidebar every 5 minutes
+      // Auto-refresh sidebar every 5 minutes (increased from 2 minutes)
       const intervalId = setInterval(() => {
         fetchOtherCitiesData();
-      }, 2 * 60 * 1000); // 2 minutes
+      }, 5 * 60 * 1000); // 5 minutes
 
-      return () => clearInterval(intervalId);
+      return () => {
+        clearTimeout(initialFetchTimeout);
+        clearInterval(intervalId);
+      };
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cities]);
@@ -137,11 +143,20 @@ export default function WeatherDashboard() {
         `${import.meta.env.VITE_API_BASE_URL}/api/weather/${city}`,
         { headers, signal: abortControllerRef.current.signal }
       );
+
       if (!response.ok) {
         if (response.status === 404) {
           throw new Error(
             "City not found. Please check the city name and try again."
           );
+        }
+        if (response.status === 429) {
+          const retryAfter = response.headers.get('Retry-After');
+          const waitTime = retryAfter ? `${retryAfter} seconds` : 'a few minutes';
+          throw new Error(`Too many requests. Please wait ${waitTime} before trying again.`);
+        }
+        if (response.status === 503) {
+          throw new Error('Service temporarily unavailable. The system may be experiencing high load.');
         }
         throw new Error("Failed to fetch weather data");
       }
@@ -204,10 +219,9 @@ export default function WeatherDashboard() {
       const data = await response.json();
       setCities(data);
 
-      // If no cities found, stop loading
-      if (data.length === 0) {
-        setIsLoading(false);
-      }
+      // Stop initial loading - weather fetch will manage its own loading state
+      // This ensures we don't get stuck on loading screen
+      setIsLoading(false);
     } catch (error) {
       console.error("Error fetching cities:", error);
       setError("Failed to fetch cities from server");
@@ -226,13 +240,41 @@ export default function WeatherDashboard() {
       if (token) {
         headers["Authorization"] = `Bearer ${token}`;
       }
-      const promises = activeCityNames.map((cityName) =>
-        fetch(`${import.meta.env.VITE_API_BASE_URL}/api/weather/${cityName}`, {
-          headers,
-        }).then((res) => res.json())
-      );
-      const data: WeatherData[] = await Promise.all(promises);
-      setOtherCitiesData(data);
+
+      // Throttle requests to avoid overwhelming server - 2 at a time with 400ms delay
+      // This significantly reduces spike traffic on page reload
+      const results: WeatherData[] = [];
+      const batchSize = 2; // Reduced from 3 to 2
+
+      for (let i = 0; i < activeCityNames.length; i += batchSize) {
+        const batch = activeCityNames.slice(i, i + batchSize);
+        const batchPromises = batch.map((cityName) =>
+          fetch(`${import.meta.env.VITE_API_BASE_URL}/api/weather/${cityName}`, {
+            headers,
+          })
+            .then(async (res) => {
+              if (res.status === 429) {
+                console.warn(`Rate limited when fetching ${cityName}`);
+                return null;
+              }
+              if (!res.ok) return null;
+              return res.json();
+            })
+            .catch(err => {
+              console.error(`Failed to fetch ${cityName}:`, err);
+              return null;
+            })
+        );
+        const batchResults = await Promise.all(batchPromises);
+        results.push(...batchResults.filter(r => r !== null));
+
+        // Increased delay between batches from 200ms to 400ms
+        if (i + batchSize < activeCityNames.length) {
+          await new Promise(resolve => setTimeout(resolve, 400));
+        }
+      }
+
+      setOtherCitiesData(results);
     } catch (error) {
       console.error("Error fetching other cities data:", error);
     }

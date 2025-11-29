@@ -83,6 +83,20 @@ export default function HealthCheck({ isAdmin = false, token }: HealthCheckProps
       }
 
       const res = await fetch(endpoint, { headers });
+
+      // Handle rate limiting gracefully
+      if (res.status === 429) {
+        const retryAfter = res.headers.get('Retry-After');
+        const waitTime = retryAfter ? `${retryAfter} seconds` : 'a moment';
+        throw new Error(`Rate limited. Please wait ${waitTime}.`);
+      }
+
+      // Stop auto-refresh if service is unavailable
+      if (res.status === 503) {
+        setAutoRefresh(false);
+        throw new Error('Service unavailable. Auto-refresh disabled.');
+      }
+
       if (!res.ok) {
         if (res.status === 401) throw new Error('Authentication required');
         if (res.status === 403) throw new Error('Admin access required for full details');
@@ -91,9 +105,10 @@ export default function HealthCheck({ isAdmin = false, token }: HealthCheckProps
       const json = await res.json();
       setData(json);
       setLastUpdated(new Date().toISOString());
+      setError(null); // Clear any previous errors
     } catch (err) {
       setError((err as Error).message || "Failed to fetch health");
-      setData(null);
+      // Don't clear data on error - show last known state
     } finally {
       setLoading(false);
     }
@@ -103,9 +118,14 @@ export default function HealthCheck({ isAdmin = false, token }: HealthCheckProps
     // initial fetch
     fetchHealth();
 
-    // auto-refresh
+    // auto-refresh with protection against rate limiting
     if (autoRefresh) {
-      timerRef.current = window.setInterval(fetchHealth, 15000); // 15s
+      timerRef.current = window.setInterval(() => {
+        // Only fetch if there's no current error or if error is not rate-limit related
+        if (!error || !error.includes('Rate limited')) {
+          fetchHealth();
+        }
+      }, 15000); // 15s
     }
 
     return () => {

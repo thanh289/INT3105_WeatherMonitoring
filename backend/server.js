@@ -22,7 +22,8 @@ const corsOptions = {
   ],
   // origin: true,
   methods: "GET,HEAD,PUT,PATCH,POST,DELETE",
-  allowedHeaders: ["Content-Type", "Authorization"], // Add 'Authorization' here
+  allowedHeaders: ["Content-Type", "Authorization"],
+  exposedHeaders: ["Retry-After", "RateLimit-Limit", "RateLimit-Remaining", "RateLimit-Reset"], // Expose rate limit headers
   credentials: true,
 };
 

@@ -13,7 +13,8 @@ const mailID = process.env.MAIL_ID;
 const weatherCircuitBreaker = createCircuitBreaker(fetchWeatherDataCore, {
   name: "OpenWeatherMapAPI",
   timeout: 15000,
-  volumeThreshold: 3,
+  volumeThreshold: 10,  // Increased from 3 to 10 to handle traffic spikes
+  errorThresholdPercentage: 70,
 });
 
 const emailCircuitBreaker = createCircuitBreaker(sendEmailCore, {
@@ -21,14 +22,15 @@ const emailCircuitBreaker = createCircuitBreaker(sendEmailCore, {
   errorThresholdPercentage: 60,
   resetTimeout: 60000,
   rollingCountTimeout: 120000,
-  volumeThreshold: 2,
+  volumeThreshold: 5,  // Increased from 2 to 5
   name: "EmailService",
 });
 
 const weatherAPICircuitBreaker = createCircuitBreaker(fetchWeatherAPICore, {
   name: "WeatherAPIService",
   timeout: 15000,
-  volumeThreshold: 3,
+  volumeThreshold: 10,  // Increased from 3 to 10
+  errorThresholdPercentage: 70,
 });
 
 /**

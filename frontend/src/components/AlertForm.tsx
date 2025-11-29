@@ -46,6 +46,11 @@ export default function AlertForm() {
           },
         }
       );
+      if (response.status === 429) {
+        const retryAfter = response.headers.get('Retry-After');
+        const waitTime = retryAfter ? `${retryAfter} seconds` : 'a moment';
+        throw new Error(`Too many requests. Please wait ${waitTime}.`);
+      }
       if (!response.ok) throw new Error("Failed to fetch cities");
       const data = await response.json();
       setCities(data);
@@ -53,7 +58,7 @@ export default function AlertForm() {
       console.error("Error fetching cities:", error);
       toast({
         title: "Error",
-        description: "Failed to load cities",
+        description: error instanceof Error ? error.message : "Failed to load cities",
         variant: "destructive",
       });
     } finally {
@@ -79,18 +84,26 @@ export default function AlertForm() {
           }),
         }
       );
+
+      if (response.status === 429) {
+        const retryAfter = response.headers.get('Retry-After');
+        const waitTime = retryAfter ? `${retryAfter} seconds` : '1 hour';
+        throw new Error(`Alert limit reached. Please wait ${waitTime} before setting more alerts.`);
+      }
+
       if (response.ok) {
         toast({
           title: "Alert set successfully",
           description: `You will be notified when the temperature in ${city} exceeds ${threshold}°C.`,
         });
       } else {
-        throw new Error("Failed to set alert");
+        const data = await response.json().catch(() => ({}));
+        throw new Error(data.error || data.message || "Failed to set alert");
       }
     } catch (error) {
       toast({
         title: "Error",
-        description: "Failed to set alert. Please try again.",
+        description: error instanceof Error ? error.message : "Failed to set alert. Please try again.",
         variant: "destructive",
       });
       console.log(error);
@@ -119,8 +132,8 @@ export default function AlertForm() {
                     isLoadingCities
                       ? "Loading cities..."
                       : cities.length === 0
-                      ? "No cities available"
-                      : "Select a city"
+                        ? "No cities available"
+                        : "Select a city"
                   }
                 />
               </SelectTrigger>

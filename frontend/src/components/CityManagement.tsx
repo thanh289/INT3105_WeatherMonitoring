@@ -80,6 +80,11 @@ export default function CityManagement({
       );
 
       if (!validateResponse.ok) {
+        if (validateResponse.status === 429) {
+          const retryAfter = validateResponse.headers.get('Retry-After');
+          const waitTime = retryAfter ? `${retryAfter} seconds` : 'a few minutes';
+          throw new Error(`Too many requests. Please wait ${waitTime} before adding more cities.`);
+        }
         const error = await validateResponse.json();
         throw new Error(error.error || "City not found in OpenWeatherMap API");
       }
@@ -144,9 +149,8 @@ export default function CityManagement({
       setCities(cities.map((c) => (c._id === city._id ? updatedCity : c)));
       toast({
         title: "Success",
-        description: `City "${city.name}" ${
-          updatedCity.isActive ? "activated" : "deactivated"
-        }`,
+        description: `City "${city.name}" ${updatedCity.isActive ? "activated" : "deactivated"
+          }`,
       });
       onCitiesChange?.();
     } catch (error) {
@@ -277,9 +281,8 @@ export default function CityManagement({
             cities.map((city) => (
               <div
                 key={city._id}
-                className={`flex items-center justify-between p-3 rounded-lg border ${
-                  city.isActive ? "bg-white" : "bg-gray-100"
-                }`}
+                className={`flex items-center justify-between p-3 rounded-lg border ${city.isActive ? "bg-white" : "bg-gray-100"
+                  }`}
               >
                 <span className={city.isActive ? "" : "text-gray-500"}>
                   {city.name}

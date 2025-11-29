@@ -5,11 +5,13 @@ const weatherService = require("../services/weatherService");
 const mongoose = require("mongoose");
 const healthCheck = require("../config/healthCheck");
 const { authenticate, optionalAuth } = require("../middleware/auth");
+const { guestWeatherLimiter } = require("../config/rateLimiter");
 
 // Weather data routes - allow guest access with optional auth
-router.get("/weather/:city", optionalAuth, weatherController.getCurrentWeather);
-router.get("/summary/:city", optionalAuth, weatherController.getDailySummary);
-router.get("/summaries/:city", optionalAuth, weatherController.getSummaries);
+// Apply guest-specific rate limiter (50 req/10min for guests, unlimited for authenticated)
+router.get("/weather/:city", guestWeatherLimiter, optionalAuth, weatherController.getCurrentWeather);
+router.get("/summary/:city", guestWeatherLimiter, optionalAuth, weatherController.getDailySummary);
+router.get("/summaries/:city", guestWeatherLimiter, optionalAuth, weatherController.getSummaries);
 
 // Public route for default cities (guest mode)
 router.get("/guest/cities", weatherController.getGuestCities);
@@ -18,8 +20,8 @@ router.get("/guest/cities", weatherController.getGuestCities);
 router.post("/setAlert", authenticate, weatherController.setAlert);
 
 // Health check endpoints
-// Basic health for authenticated users only (not guest)
-router.get('/health', authenticate, (req, res) => {
+// Basic health - public endpoint (no auth required to avoid deadlock)
+router.get('/health', (req, res) => {
 	try {
 		const report = healthCheck.getBasicHealth();
 		res.status(report.statusCode).json(report.body);
