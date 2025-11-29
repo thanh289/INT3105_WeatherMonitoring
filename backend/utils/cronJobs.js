@@ -7,16 +7,25 @@ const setupCronJobs = () => {
     console.time("Weather fetch");
 
     try {
-      // Get all active cities
+      // Get all active cities from users
       const activeCities = await City.find({ isActive: true });
 
-      if (activeCities.length === 0) {
-        console.log("No active cities found. Skipping weather fetch.");
-        return;
-      }
+      // Always include guest cities to ensure they have summary data
+      const guestCities = [
+        "Hanoi",
+        "Ho Chi Minh City",
+        "Chicago",
+        "New York",
+        "London",
+        "Tokyo",
+      ];
 
-      // Get unique city names (avoid duplicate API calls if multiple users track same city)
-      const uniqueCities = [...new Set(activeCities.map(c => c.name))];
+      // Combine user cities and guest cities, then get unique names
+      const allCityNames = [
+        ...activeCities.map(c => c.name),
+        ...guestCities
+      ];
+      const uniqueCities = [...new Set(allCityNames)];
 
       // Execute all city fetches in parallel using Promise.allSettled
       // Pass null for userId to create shared summary for all users

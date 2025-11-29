@@ -103,9 +103,7 @@ exports.getGuestCities = async (req, res) => {
     const defaultCities = [
       "Hanoi",
       "Ho Chi Minh City",
-      "Da Nang",
-      "Hai Phong",
-      "Can Tho",
+      "Chicago",
       "New York",
       "London",
       "Tokyo",

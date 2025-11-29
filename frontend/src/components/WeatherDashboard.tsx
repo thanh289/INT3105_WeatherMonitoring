@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { Search, X, Settings, LogOut, User, Lock } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
 import { Button } from "@/components/ui/button";
@@ -29,12 +29,15 @@ export default function WeatherDashboard() {
   const [dailySummary, setDailySummary] = useState(null);
   const [otherCitiesData, setOtherCitiesData] = useState<WeatherData[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [isRefreshing, setIsRefreshing] = useState(false); // For city switching
   const [error, setError] = useState("");
   const [isPopoverOpen, setIsPopoverOpen] = useState(false);
   const [showHealth, setShowHealth] = useState(false);
   const [isCityManagementOpen, setIsCityManagementOpen] = useState(false);
   const [cities, setCities] = useState<City[]>([]);
   const [showLoginPrompt, setShowLoginPrompt] = useState(false);
+  const abortControllerRef = useRef<AbortController | null>(null);
+  const debounceTimerRef = useRef<NodeJS.Timeout | null>(null);
 
   useEffect(() => {
     if (isAuthenticated && token) {
@@ -42,15 +45,46 @@ export default function WeatherDashboard() {
     } else if (isGuest) {
       fetchGuestCities();
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [token, isAuthenticated, isGuest]);
 
   useEffect(() => {
     // Wait until cities are loaded
     if (cities.length > 0) {
-      fetchWeatherData(city);
+      // Clear previous debounce timer
+      if (debounceTimerRef.current) {
+        clearTimeout(debounceTimerRef.current);
+      }
+
+      // Debounce fetch to avoid spam
+      debounceTimerRef.current = setTimeout(() => {
+        const isFirstLoad = weatherData === undefined;
+        fetchWeatherData(city, isFirstLoad);
+      }, 300); // Wait 300ms after last city change
+
+      return () => {
+        if (debounceTimerRef.current) {
+          clearTimeout(debounceTimerRef.current);
+        }
+      };
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [city, cities]);
+
+  // Fetch other cities data only when cities list changes, not on every city switch
+  useEffect(() => {
+    if (cities.length > 0) {
+      fetchOtherCitiesData();
+
+      // Auto-refresh sidebar every 5 minutes
+      const intervalId = setInterval(() => {
+        fetchOtherCitiesData();
+      }, 2 * 60 * 1000); // 2 minutes
+
+      return () => clearInterval(intervalId);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cities]);
 
   const fetchGuestCities = async () => {
     try {
@@ -68,7 +102,7 @@ export default function WeatherDashboard() {
       setCities([
         { name: "Hanoi", isActive: true },
         { name: "Ho Chi Minh City", isActive: true },
-        { name: "Da Nang", isActive: true },
+        { name: "Chicago", isActive: true },
         { name: "New York", isActive: true },
         { name: "London", isActive: true },
         { name: "Tokyo", isActive: true },
@@ -76,8 +110,21 @@ export default function WeatherDashboard() {
     }
   };
 
-  const fetchWeatherData = async (city: string) => {
-    setIsLoading(true);
+  const fetchWeatherData = async (city: string, isInitialLoad = false) => {
+    // Cancel previous request if exists
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort();
+    }
+
+    // Create new AbortController for this request
+    abortControllerRef.current = new AbortController();
+
+    // Only show full-screen loading on initial load
+    if (isInitialLoad) {
+      setIsLoading(true);
+    } else {
+      setIsRefreshing(true);
+    }
     setError("");
     try {
       const headers: HeadersInit = {};
@@ -86,7 +133,7 @@ export default function WeatherDashboard() {
       }
       const response = await fetch(
         `${import.meta.env.VITE_API_BASE_URL}/api/weather/${city}`,
-        { headers }
+        { headers, signal: abortControllerRef.current.signal }
       );
       if (!response.ok) {
         if (response.status === 404) {
@@ -100,10 +147,12 @@ export default function WeatherDashboard() {
       setWeatherData(data);
 
       fetchDailySummary(city);
-      if (cities.length > 0) {
-        fetchOtherCitiesData();
-      }
+      // Don't fetch other cities here - it's already fetched once on cities change
     } catch (error) {
+      // Don't show error if request was cancelled
+      if (error instanceof Error && error.name === 'AbortError') {
+        return;
+      }
       if (error instanceof Error) {
         setError(error.message);
       } else {
@@ -111,7 +160,11 @@ export default function WeatherDashboard() {
       }
       console.error("Error fetching weather data:", error);
     } finally {
-      setIsLoading(false);
+      if (isInitialLoad) {
+        setIsLoading(false);
+      } else {
+        setIsRefreshing(false);
+      }
     }
   };
 
@@ -183,7 +236,7 @@ export default function WeatherDashboard() {
     }
   };
 
-  const handleLoginPrompt = (feature: string) => {
+  const handleLoginPrompt = () => {
     setShowLoginPrompt(true);
   };
 
@@ -313,7 +366,7 @@ export default function WeatherDashboard() {
               ) : (
                 <Button
                   variant="outline"
-                  onClick={() => handleLoginPrompt("alerts")}
+                  onClick={handleLoginPrompt}
                   className="text-gray-500"
                 >
                   <Lock className="h-4 w-4 mr-2" />
@@ -358,7 +411,7 @@ export default function WeatherDashboard() {
               ) : (
                 <Button
                   variant="outline"
-                  onClick={() => handleLoginPrompt("city-management")}
+                  onClick={handleLoginPrompt}
                   className="text-gray-500 ml-2"
                 >
                   <Settings className="h-4 w-4 mr-2" />
@@ -412,7 +465,12 @@ export default function WeatherDashboard() {
 
       {showHealth && <HealthCheck />}
 
-      <main className="grid grid-cols-3 gap-4">
+      <main className="grid grid-cols-3 gap-4 relative">
+        {isRefreshing && (
+          <div className="absolute inset-0 bg-white bg-opacity-60 flex items-center justify-center z-10 rounded-lg">
+            <div className="text-gray-600">Loading...</div>
+          </div>
+        )}
         <Card className="col-span-2">
           <CardHeader>
             <CardTitle>

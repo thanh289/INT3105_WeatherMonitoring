@@ -25,6 +25,12 @@ const emailCircuitBreaker = createCircuitBreaker(sendEmailCore, {
   name: "EmailService",
 });
 
+const weatherAPICircuitBreaker = createCircuitBreaker(fetchWeatherAPICore, {
+  name: "WeatherAPIService",
+  timeout: 15000,
+  volumeThreshold: 3,
+});
+
 /**
  * @description Core function to fetch weather data with city.
  * Will be wrapped by circuit breaker, and use retryAxios instead for retry pattern
@@ -59,9 +65,10 @@ async function fetchWeatherDataCore(city) {
 exports.fetchWeatherDataCore = fetchWeatherDataCore;
 
 /**
- * @description Fetch weather data from WeatherAPI.com as fallback
+ * @description Core function to fetch weather data from WeatherAPI.com
+ * Will be wrapped by circuit breaker
  */
-async function fetchWeatherDataFromWeatherAPI(city) {
+async function fetchWeatherAPICore(city) {
   try {
     const response = await retryAxios.get(
       `http://api.weatherapi.com/v1/current.json?key=${WEATHERAPI_KEY}&q=${city}&aqi=no`
@@ -104,8 +111,43 @@ async function fetchWeatherDataFromWeatherAPI(city) {
 
     return transformed;
   } catch (error) {
-    console.error(`[WeatherAPI Error] ${city}:`, error.message);
-    throw new Error(`City "${city}" not found in any weather API`);
+    if (error.response) {
+      const status = error.response.status;
+      if (status === 404 || status === 400) {
+        return { error: "CITY_NOT_FOUND", city, status };
+      } else if (status === 401 || status === 403) {
+        return { error: "INVALID_API_KEY", status };
+      } else if (status === 429) {
+        throw new Error(
+          "Rate limit exceeded - too many requests to WeatherAPI"
+        );
+      }
+    }
+    throw error;
+  }
+}
+exports.fetchWeatherAPICore = fetchWeatherAPICore;
+
+/**
+ * @description Fetch weather data from WeatherAPI with CB + retry
+ */
+async function fetchWeatherDataFromWeatherAPI(city) {
+  try {
+    const data = await weatherAPICircuitBreaker.fire(city);
+
+    if (data?.error === "CITY_NOT_FOUND") {
+      throw new Error(`City "${city}" not found in WeatherAPI`);
+    }
+    if (data?.error === "INVALID_API_KEY") {
+      throw new Error("Invalid WeatherAPI key");
+    }
+
+    return data;
+  } catch (error) {
+    if (error.message && error.message.includes("Breaker is open")) {
+      throw new Error("WeatherAPI Service Unavailable (Circuit Open)");
+    }
+    throw error;
   }
 }
 
@@ -385,13 +427,21 @@ exports.calculateDailySummary = async (city, userId = null) => {
  */
 exports.getCircuitBreakerStats = () => {
   return {
-    weatherAPI: {
+    openWeatherMap: {
       state: weatherCircuitBreaker.opened
         ? "OPEN"
         : weatherCircuitBreaker.halfOpen
           ? "HALF_OPEN"
           : "CLOSED",
       stats: weatherCircuitBreaker.stats,
+    },
+    weatherAPI: {
+      state: weatherAPICircuitBreaker.opened
+        ? "OPEN"
+        : weatherAPICircuitBreaker.halfOpen
+          ? "HALF_OPEN"
+          : "CLOSED",
+      stats: weatherAPICircuitBreaker.stats,
     },
     emailService: {
       state: emailCircuitBreaker.opened

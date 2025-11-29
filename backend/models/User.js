@@ -36,8 +36,6 @@ const UserSchema = new mongoose.Schema({
   },
 });
 
-// Index for better performance
-UserSchema.index({ email: 1 });
 
 // Hash password before saving
 UserSchema.pre("save", async function (next) {
