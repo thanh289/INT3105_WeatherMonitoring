@@ -473,7 +473,7 @@ export default function WeatherDashboard() {
             )}
           </Popover>
 
-          {isAuthenticated && (
+          {isAuthenticated && user?.role === 'admin' && (
             <Button
               variant="outline"
               className="ml-4"
@@ -509,7 +509,9 @@ export default function WeatherDashboard() {
         </div>
       </nav>
 
-      {showHealth && <HealthCheck isAdmin={user?.role === 'admin'} token={token || undefined} />}
+      {showHealth && user?.role === 'admin' && (
+        <HealthCheck isAdmin={user?.role === 'admin'} token={token || undefined} />
+      )}
 
       <main className="grid grid-cols-3 gap-4 relative">
         {isRefreshing && (

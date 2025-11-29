@@ -4,7 +4,7 @@ const weatherController = require("../controllers/weatherController");
 const weatherService = require("../services/weatherService");
 const mongoose = require("mongoose");
 const healthCheck = require("../config/healthCheck");
-const { authenticate, optionalAuth } = require("../middleware/auth");
+const { authenticate, optionalAuth, requireAdmin } = require("../middleware/auth");
 const { guestWeatherLimiter } = require("../config/rateLimiter");
 
 // Weather data routes - allow guest access with optional auth
@@ -35,25 +35,18 @@ router.get('/health', (req, res) => {
 });
 
 // Full health details for admin only
-router.get('/health/full', authenticate, (req, res) => {
-	try {
-		// Check if user is admin
-		if (req.user.role !== 'admin') {
-			return res.status(403).json({
-				error: 'Access denied. Admin privileges required.',
-			});
-		}
-
-		const report = healthCheck.getFullHealth();
-		res.status(report.statusCode).json(report.body);
-	} catch (error) {
-		res.status(503).json({
-			uptime: Math.floor(process.uptime()),
-			message: 'ERROR',
-			timestamp: new Date().toISOString(),
-			error: error.message,
-		});
-	}
+router.get('/health/full', authenticate, requireAdmin, (req, res) => {
+  try {
+    const report = healthCheck.getFullHealth();
+    res.status(report.statusCode).json(report.body);
+  } catch (error) {
+    res.status(503).json({
+      uptime: Math.floor(process.uptime()),
+      message: 'ERROR',
+      timestamp: new Date().toISOString(),
+      error: error.message,
+    });
+  }
 });
 
 module.exports = router;
