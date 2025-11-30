@@ -8,12 +8,14 @@ const { retryAxios } = require("../config/retryConfig");
 const cacheManager = require("../config/cacheManager");
 
 const API_KEY = process.env.OPENWEATHERMAP_API_KEY;
+const WEATHERAPI_KEY = process.env.WEATHERAPI_KEY;
 const mailID = process.env.MAIL_ID;
 
 const weatherCircuitBreaker = createCircuitBreaker(fetchWeatherDataCore, {
   name: "OpenWeatherMapAPI",
   timeout: 15000,
-  volumeThreshold: 3,
+  volumeThreshold: 10, // Increased from 3 to 10 to handle traffic spikes
+  errorThresholdPercentage: 70,
 });
 
 const emailCircuitBreaker = createCircuitBreaker(sendEmailCore, {
@@ -21,8 +23,15 @@ const emailCircuitBreaker = createCircuitBreaker(sendEmailCore, {
   errorThresholdPercentage: 60,
   resetTimeout: 60000,
   rollingCountTimeout: 120000,
-  volumeThreshold: 2,
+  volumeThreshold: 5, // Increased from 2 to 5
   name: "EmailService",
+});
+
+const weatherAPICircuitBreaker = createCircuitBreaker(fetchWeatherAPICore, {
+  name: "WeatherAPIService",
+  timeout: 15000,
+  volumeThreshold: 10, // Increased from 3 to 10
+  errorThresholdPercentage: 70,
 });
 
 /**
@@ -34,12 +43,10 @@ async function fetchWeatherDataCore(city) {
     const response = await retryAxios.get(
       `https://api.openweathermap.org/data/2.5/weather?q=${city}&appid=${API_KEY}&units=metric`
     );
-    // console.log(`[API Success] ${city}: ${response.data.main.temp}°C`);
     return response.data;
   } catch (error) {
     if (error.response) {
       const status = error.response.status;
-      console.log(`[API Error ${status}] ${city}`);
       if (status === 404) {
         // No throw here -> don't trigger cb
         return { error: "CITY_NOT_FOUND", city, status: 404 };
@@ -61,52 +68,26 @@ async function fetchWeatherDataCore(city) {
 exports.fetchWeatherDataCore = fetchWeatherDataCore;
 
 /**
- * @description Fetch weather data with cache-aside pattern (delegated to cacheManager)
- *
- * Flow:
- * 1. Check cache (Redis L1 → MongoDB L2)
- * 2. If cache MISS → call API via circuit breaker
- * 3. Write to cache (both L1 and L2)
- * 4. On circuit breaker OPEN → fallback to cache
+ * @description Fetch weather data with CB + retry
  */
 exports.fetchWeatherData = async (city) => {
   const keyCity = String(city).toLowerCase();
 
   try {
-    // Use cache-aside pattern via cacheManager
-    const data = await cacheManager.getCachedOrFetch(keyCity, async () => {
-      // This function only runs on cache MISS
-      const apiData = await weatherCircuitBreaker.fire(city);
+    const data = await weatherCircuitBreaker.fire(city);
 
-      // Handle API errors
-      if (apiData?.error === "CITY_NOT_FOUND") {
-        throw new Error(`City "${city}" not found in OpenWeatherMap`);
-      }
-      if (apiData?.error === "INVALID_API_KEY") {
-        throw new Error("Invalid API key");
-      }
-
-      return apiData;
-    });
+    if (data?.error === "CITY_NOT_FOUND") {
+      throw new Error(`City "${city}" not found in OpenWeatherMap`);
+    }
+    if (data?.error === "INVALID_API_KEY") {
+      throw new Error("Invalid API key");
+    }
 
     return data;
   } catch (error) {
-    // Circuit breaker OPEN → try to get from cache as fallback
     if (error.message && error.message.includes("Breaker is open")) {
-      console.warn(
-        `🔴 Circuit Breaker OPEN for ${keyCity}, trying cache fallback...`
-      );
-
-      const cachedData = await cacheManager.getFromCache(keyCity);
-      if (cachedData) {
-        cachedData._circuit_breaker_fallback = true;
-        console.log(`✅ [CB Fallback] Cache: ${keyCity}`);
-        return cachedData;
-      }
-
-      // No cache available
-      console.error(`❌ No cache available for ${keyCity} during CB open`);
-      throw new Error("Service Unavailable (Circuit Open, No Cache Available)");
+      // console.error(`Circuit is OPEN for OpenWeatherMap API`);
+      throw new Error("Service Unavailable (Circuit Open)");
     }
 
     // Re-throw other errors
@@ -159,9 +140,14 @@ async function sendEmailWithCB(mailOptions) {
  * that are triggered by the current temperature (≥ threshold).
  * Sends email notifications to users and removes the alert after delivery.
  */
-exports.checkAlertsAndNotify = async (city, temperature) => {
+exports.checkAlertsAndNotify = async (city, temperature, userId = null) => {
   try {
-    const alerts = await Alert.find({ city, threshold: { $lte: temperature } });
+    // Find alerts for this city and temperature
+    const query = { city, threshold: { $lte: temperature } };
+    if (userId) {
+      query.userId = userId;
+    }
+    const alerts = await Alert.find(query);
 
     for (const alert of alerts) {
       const mailOptions = {
@@ -185,7 +171,6 @@ exports.checkAlertsAndNotify = async (city, temperature) => {
 
         // Delete the alert after successful email delivery
         await Alert.findByIdAndDelete(alert._id);
-        console.log("Alert deleted for:", alert.email);
       } catch (error) {
         console.log("Error sending email:", error.message);
       }
@@ -201,15 +186,18 @@ exports.checkAlertsAndNotify = async (city, temperature) => {
  * and checks for alert thresholds.
  *
  * Called periodically by node-cron (every 5 minutes).
+ * @param {string} city - City name
+ * @param {ObjectId} userId - Optional userId for personal summary (null for shared)
  */
-exports.calculateDailySummary = async (city) => {
+exports.calculateDailySummary = async (city, userId = null) => {
   const today = getVietnamDate();
 
   try {
     const weatherData = await exports.fetchWeatherData(city);
     if (!weatherData) return;
 
-    await exports.checkAlertsAndNotify(city, weatherData.main.temp);
+    // Check alerts for all users with this city
+    await exports.checkAlertsAndNotify(city, weatherData.main.temp, userId);
 
     const currentCondition = weatherData.weather[0].main;
     const temp = weatherData.main.temp;
@@ -218,8 +206,11 @@ exports.calculateDailySummary = async (city) => {
 
     // FIX: Use FULLY ATOMIC MongoDB aggregation pipeline
     // This prevents race conditions by doing ALL calculations in MongoDB
+    // Each user has their own daily summary per city
+    const query = { city, date: today, userId: userId };
+
     const result = await DailySummary.findOneAndUpdate(
-      { city, date: today },
+      query,
       [
         {
           $set: {
@@ -352,6 +343,14 @@ exports.calculateDailySummary = async (city) => {
  */
 exports.getCircuitBreakerStats = () => {
   return {
+    openWeatherMap: {
+      state: weatherCircuitBreaker.opened
+        ? "OPEN"
+        : weatherCircuitBreaker.halfOpen
+        ? "HALF_OPEN"
+        : "CLOSED",
+      stats: weatherCircuitBreaker.stats,
+    },
     weatherAPI: {
       state: weatherCircuitBreaker.opened
         ? "OPEN"

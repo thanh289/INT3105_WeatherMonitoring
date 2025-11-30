@@ -3,31 +3,59 @@ const weatherService = require("../services/weatherService");
 const City = require("../models/City");
 
 const setupCronJobs = () => {
-  cron.schedule("*/5 * * * *", async () => {
-    console.log("Fetching weather data for all cities...");
+  // Reduce frequency to every 15 minutes to stay within common free-tier API quotas.
+  // This reduces overall API calls by 3x compared to 5-minute scheduling.
+  cron.schedule("*/15 * * * *", async () => {
+    console.time("Weather fetch");
 
     try {
-      // Get active cities from database
+      // Get all active cities from users
       const activeCities = await City.find({ isActive: true });
 
-      if (activeCities.length === 0) {
-        console.log("No active cities found. Skipping weather fetch.");
-        return;
-      }
+      // Always include guest cities to ensure they have summary data
+      const guestCities = [
+        "Hanoi",
+        "Ho Chi Minh City",
+        "Chicago",
+        "New York",
+        "London",
+        "Tokyo",
+      ];
 
-      for (const cityDoc of activeCities) {
-        try {
-          await weatherService.calculateDailySummary(cityDoc.name);
-        } catch (error) {
-          // No log if CB is open
-          if (error.message && error.message.includes('Service Unavailable')) {
-            return;
-          }
-          console.error(`Failed to fetch for ${cityDoc.name}:`, error.message);
-        }
+      // Combine user cities and guest cities, then get unique names
+      const allCityNames = [
+        ...activeCities.map(c => c.name),
+        ...guestCities
+      ];
+      const uniqueCities = [...new Set(allCityNames)];
+
+      // Execute all city fetches in parallel using Promise.allSettled
+      // Pass null for userId to create shared summary for all users
+      const results = await Promise.allSettled(
+        uniqueCities.map((cityName) =>
+          weatherService.calculateDailySummary(cityName, null)
+        )
+      );
+
+      // Count successes and failures
+      const successfulCount = results.filter(
+        (result) => result.status === "fulfilled"
+      ).length;
+      const failedCount = results.filter(
+        (result) => result.status === "rejected"
+      ).length;
+
+      // Only log if there are failures
+      if (failedCount > 0) {
+        const failedCities = results
+          .map((result, index) => result.status === "rejected" ? uniqueCities[index] : null)
+          .filter(Boolean);
+        console.error(`Weather fetch failed for: ${failedCities.join(", ")}`);
       }
+      console.timeEnd("Weather fetch");
     } catch (error) {
-      console.error("Error fetching cities from database:", error.message);
+      console.error("Cron job error:", error.message);
+      console.timeEnd("Weather fetch");
     }
   });
 };

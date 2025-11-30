@@ -43,10 +43,12 @@ exports.getDailySummary = async (req, res) => {
     // Cache key includes date to auto-refresh daily
     const cacheKey = `summary:${normalizedCity}:${today}`;
 
+    // Return shared summary (userId = null) - same data for all users
     const summary = await cacheManager.getCachedOrFetch(cacheKey, async () => {
       return await DailySummary.findOne({
         city: normalizedCity,
         date: today,
+        userId: null,
       });
     });
 
@@ -74,6 +76,7 @@ exports.getSummaries = async (req, res) => {
       async () => {
         return await DailySummary.find({
           city: normalizedCity,
+          userId: null,
         })
           .sort({ date: -1 })
           .limit(30); // Last 30 days
@@ -98,10 +101,32 @@ exports.getSummaries = async (req, res) => {
 exports.setAlert = async (req, res) => {
   try {
     const { city, threshold, email } = req.body;
-    const alert = new Alert({ city, threshold, email });
+    const userId = req.user._id;
+    const alert = new Alert({ city, threshold, email, userId });
     await alert.save();
     res.status(200).json({ message: "Alert set successfully" });
   } catch (error) {
     res.status(500).json({ message: "Error setting alert" });
+  }
+};
+
+/**
+ * @description Get default cities for guest users who are not logged in
+ * @route GET /api/guest/cities
+ * @returns {Array} Array of default cities
+ */
+exports.getGuestCities = async (req, res) => {
+  try {
+    const defaultCities = [
+      "Hanoi",
+      "Ho Chi Minh City",
+      "Chicago",
+      "New York",
+      "London",
+      "Tokyo",
+    ];
+    res.json(defaultCities.map((city) => ({ name: city, isActive: true })));
+  } catch (error) {
+    res.status(500).json({ error: "Failed to fetch guest cities" });
   }
 };

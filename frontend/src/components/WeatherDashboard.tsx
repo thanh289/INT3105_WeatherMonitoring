@@ -1,5 +1,6 @@
-import { useState, useEffect } from "react";
-import { Search, X, Settings } from "lucide-react";
+import { useState, useEffect, useRef } from "react";
+import { Search, X, Settings, LogOut, User, Lock } from "lucide-react";
+import { useAuth } from "@/contexts/AuthContext";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -11,13 +12,16 @@ import { OtherCities } from "./OtherCities";
 import { WeatherVisualization } from "./Visualization";
 import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
 import AlertForm from "./AlertForm";
+import HealthCheck from "./HealthCheck";
 import CityManagement from "./CityManagement";
+import AuthPage from "./AuthPage";
 
 import moment from "moment";
 import { City } from "@/types/city";
 import { WeatherData } from "@/types/weather";
 
 export default function WeatherDashboard() {
+  const { user, token, logout, isAuthenticated, isGuest } = useAuth();
   const [city, setCity] = useState("Hanoi");
   const [tmp, setTmp] = useState("");
   const [isCelsius, setIsCelsius] = useState(true);
@@ -25,31 +29,134 @@ export default function WeatherDashboard() {
   const [dailySummary, setDailySummary] = useState(null);
   const [otherCitiesData, setOtherCitiesData] = useState<WeatherData[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [isRefreshing, setIsRefreshing] = useState(false); // For city switching
   const [error, setError] = useState("");
   const [isPopoverOpen, setIsPopoverOpen] = useState(false);
+  const [showHealth, setShowHealth] = useState(false);
   const [isCityManagementOpen, setIsCityManagementOpen] = useState(false);
   const [cities, setCities] = useState<City[]>([]);
+  const [showLoginPrompt, setShowLoginPrompt] = useState(false);
+  const abortControllerRef = useRef<AbortController | null>(null);
+  const debounceTimerRef = useRef<NodeJS.Timeout | null>(null);
 
   useEffect(() => {
-    fetchActiveCities();
-  }, []);
+    if (isAuthenticated && token) {
+      fetchActiveCities();
+    } else if (isGuest) {
+      fetchGuestCities();
+      // Hide health check when logged out
+      setShowHealth(false);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [token, isAuthenticated, isGuest]);
 
   useEffect(() => {
     // Wait until cities are loaded
     if (cities.length > 0) {
-      fetchWeatherData(city);
+      // Clear previous debounce timer
+      if (debounceTimerRef.current) {
+        clearTimeout(debounceTimerRef.current);
+      }
+
+      // Debounce fetch to avoid spam
+      debounceTimerRef.current = setTimeout(() => {
+        const isFirstLoad = weatherData === undefined;
+        fetchWeatherData(city, isFirstLoad);
+      }, 300); // Wait 300ms after last city change
+
+      return () => {
+        if (debounceTimerRef.current) {
+          clearTimeout(debounceTimerRef.current);
+        }
+      };
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [city, cities]);
 
-  const fetchWeatherData = async (city: string) => {
-    setIsLoading(true);
+  // Fetch other cities data only when cities list changes, not on every city switch
+  useEffect(() => {
+    if (cities.length > 0) {
+      // Delay initial fetch by 1 second to let main weather data load first
+      const initialFetchTimeout = setTimeout(() => {
+        fetchOtherCitiesData();
+      }, 1000);
+
+      // Auto-refresh sidebar every 5 minutes (increased from 2 minutes)
+      const intervalId = setInterval(() => {
+        fetchOtherCitiesData();
+      }, 5 * 60 * 1000); // 5 minutes
+
+      return () => {
+        clearTimeout(initialFetchTimeout);
+        clearInterval(intervalId);
+      };
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cities]);
+
+  const fetchGuestCities = async () => {
+    try {
+      const response = await fetch(
+        `${import.meta.env.VITE_API_BASE_URL}/api/guest/cities`
+      );
+      if (!response.ok) {
+        throw new Error("Failed to fetch guest cities");
+      }
+      const data = await response.json();
+      setCities(data);
+    } catch (error) {
+      console.error("Error fetching guest cities:", error);
+      // Fallback to default cities if API fails
+      setCities([
+        { name: "Hanoi", isActive: true },
+        { name: "Ho Chi Minh City", isActive: true },
+        { name: "Chicago", isActive: true },
+        { name: "New York", isActive: true },
+        { name: "London", isActive: true },
+        { name: "Tokyo", isActive: true },
+      ]);
+    }
+  };
+
+  const fetchWeatherData = async (city: string, isInitialLoad = false) => {
+    // Cancel previous request if exists
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort();
+    }
+
+    // Create new AbortController for this request
+    abortControllerRef.current = new AbortController();
+
+    // Only show full-screen loading on initial load
+    if (isInitialLoad) {
+      setIsLoading(true);
+    } else {
+      setIsRefreshing(true);
+    }
     setError("");
     try {
-      const response = await fetch(`${import.meta.env.VITE_API_BASE_URL}/api/weather/${city}`);
+      const headers: HeadersInit = {};
+      if (token) {
+        headers["Authorization"] = `Bearer ${token}`;
+      }
+      const response = await fetch(
+        `${import.meta.env.VITE_API_BASE_URL}/api/weather/${city}`,
+        { headers, signal: abortControllerRef.current.signal }
+      );
+
       if (!response.ok) {
         if (response.status === 404) {
-          throw new Error("City not found. Please check the city name and try again.");
+          throw new Error(
+            "City not found. Please check the city name and try again."
+          );
+        }
+        if (response.status === 429) {
+          const retryAfter = response.headers.get('Retry-After');
+          const waitTime = retryAfter ? `${retryAfter} seconds` : 'a few minutes';
+          throw new Error(`Too many requests. Please wait ${waitTime} before trying again.`);
+        }
+        if (response.status === 503) {
+          throw new Error('Service temporarily unavailable. The system may be experiencing high load.');
         }
         throw new Error("Failed to fetch weather data");
       }
@@ -57,10 +164,12 @@ export default function WeatherDashboard() {
       setWeatherData(data);
 
       fetchDailySummary(city);
-      if (cities.length > 0) {
-        fetchOtherCitiesData();
-      }
+      // Don't fetch other cities here - it's already fetched once on cities change
     } catch (error) {
+      // Don't show error if request was cancelled
+      if (error instanceof Error && error.name === 'AbortError') {
+        return;
+      }
       if (error instanceof Error) {
         setError(error.message);
       } else {
@@ -68,13 +177,24 @@ export default function WeatherDashboard() {
       }
       console.error("Error fetching weather data:", error);
     } finally {
-      setIsLoading(false);
+      if (isInitialLoad) {
+        setIsLoading(false);
+      } else {
+        setIsRefreshing(false);
+      }
     }
   };
 
   const fetchDailySummary = async (city: string) => {
     try {
-      const response = await fetch(`${import.meta.env.VITE_API_BASE_URL}/api/summary/${city}`);
+      const headers: HeadersInit = {};
+      if (token) {
+        headers["Authorization"] = `Bearer ${token}`;
+      }
+      const response = await fetch(
+        `${import.meta.env.VITE_API_BASE_URL}/api/summary/${city}`,
+        { headers }
+      );
       if (!response.ok) {
         throw new Error("Failed to fetch daily summary");
       }
@@ -87,15 +207,21 @@ export default function WeatherDashboard() {
 
   const fetchActiveCities = async () => {
     try {
-      const response = await fetch(`${import.meta.env.VITE_API_BASE_URL}/api/cities/active`);
+      const headers: HeadersInit = {};
+      if (token) {
+        headers["Authorization"] = `Bearer ${token}`;
+      }
+      const response = await fetch(
+        `${import.meta.env.VITE_API_BASE_URL}/api/cities/active`,
+        { headers }
+      );
       if (!response.ok) throw new Error("Failed to fetch cities");
       const data = await response.json();
       setCities(data);
 
-      // If no cities found, stop loading
-      if (data.length === 0) {
-        setIsLoading(false);
-      }
+      // Stop initial loading - weather fetch will manage its own loading state
+      // This ensures we don't get stuck on loading screen
+      setIsLoading(false);
     } catch (error) {
       console.error("Error fetching cities:", error);
       setError("Failed to fetch cities from server");
@@ -110,27 +236,67 @@ export default function WeatherDashboard() {
         setOtherCitiesData([]);
         return;
       }
-      const promises = activeCityNames.map((cityName) =>
-        fetch(`${import.meta.env.VITE_API_BASE_URL}/api/weather/${cityName}`).then((res) =>
-          res.json()
-        )
-      );
-      const data: WeatherData[] = await Promise.all(promises);
-      setOtherCitiesData(data);
+      const headers: HeadersInit = {};
+      if (token) {
+        headers["Authorization"] = `Bearer ${token}`;
+      }
+
+      // Throttle requests to avoid overwhelming server - 2 at a time with 400ms delay
+      // This significantly reduces spike traffic on page reload
+      const results: WeatherData[] = [];
+      const batchSize = 2; // Reduced from 3 to 2
+
+      for (let i = 0; i < activeCityNames.length; i += batchSize) {
+        const batch = activeCityNames.slice(i, i + batchSize);
+        const batchPromises = batch.map((cityName) =>
+          fetch(`${import.meta.env.VITE_API_BASE_URL}/api/weather/${cityName}`, {
+            headers,
+          })
+            .then(async (res) => {
+              if (res.status === 429) {
+                console.warn(`Rate limited when fetching ${cityName}`);
+                return null;
+              }
+              if (!res.ok) return null;
+              return res.json();
+            })
+            .catch(err => {
+              console.error(`Failed to fetch ${cityName}:`, err);
+              return null;
+            })
+        );
+        const batchResults = await Promise.all(batchPromises);
+        results.push(...batchResults.filter(r => r !== null));
+
+        // Increased delay between batches from 200ms to 400ms
+        if (i + batchSize < activeCityNames.length) {
+          await new Promise(resolve => setTimeout(resolve, 400));
+        }
+      }
+
+      setOtherCitiesData(results);
     } catch (error) {
       console.error("Error fetching other cities data:", error);
     }
   };
 
-  const handleSearch = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (tmp) {
-      setCity(tmp);
-    }
+  const handleLoginPrompt = () => {
+    setShowLoginPrompt(true);
   };
 
   const toggleTemperatureUnit = () => {
     setIsCelsius(!isCelsius);
+  };
+
+  const handleSearch = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!tmp) return;
+
+    const searchCity = tmp.trim();
+
+    // Just switch to the searched city (view only, no auto-add)
+    setCity(searchCity);
+    setTmp("");
   };
 
   if (isLoading) {
@@ -153,8 +319,13 @@ export default function WeatherDashboard() {
     return (
       <div className="flex flex-col justify-center items-center h-screen gap-4">
         <h2 className="text-xl font-semibold">No Cities Found</h2>
-        <p className="text-gray-600">Please add cities to start monitoring weather.</p>
-        <Popover open={isCityManagementOpen} onOpenChange={setIsCityManagementOpen}>
+        <p className="text-gray-600">
+          Please add cities to start monitoring weather.
+        </p>
+        <Popover
+          open={isCityManagementOpen}
+          onOpenChange={setIsCityManagementOpen}
+        >
           <PopoverTrigger asChild>
             <Button variant="default">
               <Settings className="h-4 w-4 mr-2" />
@@ -183,8 +354,24 @@ export default function WeatherDashboard() {
   return (
     <div className="container mx-auto p-4 bg-gray-100">
       <nav className="flex justify-between items-center mb-4">
-        <h1 className="text-2xl font-bold">Weather Dashboard</h1>
-        <div className="flex items-center">
+        <div>
+          <h1 className="text-2xl font-bold">Weather Dashboard</h1>
+          {isAuthenticated && user ? (
+            <p className="text-sm text-gray-600">
+              <User className="inline h-3 w-3 mr-1" />
+              {user.name} • {user.cityCount || 0}/{user.cityQuota} cities
+            </p>
+          ) : (
+            <p className="text-sm text-gray-600">
+              <span className="inline-flex items-center">
+                <span className="text-blue-600 font-medium">Guest Mode</span>
+                <span className="mx-2">•</span>
+                <span>Limited features available</span>
+              </span>
+            </p>
+          )}
+        </div>
+        <div className="flex items-center gap-2">
           <form onSubmit={handleSearch} className="flex mr-4">
             <Input
               name="searchCity"
@@ -204,69 +391,134 @@ export default function WeatherDashboard() {
           </form>
           <Popover open={isPopoverOpen} onOpenChange={setIsPopoverOpen}>
             <PopoverTrigger asChild>
-              {isPopoverOpen ? (
-                <Button
-                  variant="outline"
-                  onClick={() => setIsPopoverOpen(false)}
-                >
-                  <X className="h-4 w-4" />
-                </Button>
+              {isAuthenticated ? (
+                isPopoverOpen ? (
+                  <Button
+                    variant="outline"
+                    onClick={() => setIsPopoverOpen(false)}
+                  >
+                    <X className="h-4 w-4" />
+                  </Button>
+                ) : (
+                  <Button
+                    variant="outline"
+                    onClick={() => setIsPopoverOpen(true)}
+                  >
+                    Set Alert
+                  </Button>
+                )
               ) : (
                 <Button
                   variant="outline"
-                  onClick={() => setIsPopoverOpen(true)}
+                  onClick={handleLoginPrompt}
+                  className="text-gray-500"
                 >
+                  <Lock className="h-4 w-4 mr-2" />
                   Set Alert
                 </Button>
               )}
             </PopoverTrigger>
-            <PopoverContent
-              className="w-auto p-0"
-              onInteractOutside={(e) => e.preventDefault()}
-            >
-              <AlertForm />
-            </PopoverContent>
+            {isAuthenticated && (
+              <PopoverContent
+                className="w-auto p-0"
+                onInteractOutside={(e) => e.preventDefault()}
+              >
+                <AlertForm />
+              </PopoverContent>
+            )}
           </Popover>
 
-          <Popover open={isCityManagementOpen} onOpenChange={setIsCityManagementOpen}>
+          <Popover
+            open={isCityManagementOpen}
+            onOpenChange={setIsCityManagementOpen}
+          >
             <PopoverTrigger asChild>
-              {isCityManagementOpen ? (
-                <Button
-                  variant="outline"
-                  onClick={() => setIsCityManagementOpen(false)}
-                  className="ml-2"
-                >
-                  <X className="h-4 w-4" />
-                </Button>
+              {isAuthenticated ? (
+                isCityManagementOpen ? (
+                  <Button
+                    variant="outline"
+                    onClick={() => setIsCityManagementOpen(false)}
+                    className="ml-2"
+                  >
+                    <X className="h-4 w-4" />
+                  </Button>
+                ) : (
+                  <Button
+                    variant="outline"
+                    onClick={() => setIsCityManagementOpen(true)}
+                    className="ml-2"
+                  >
+                    <Settings className="h-4 w-4 mr-2" />
+                    Manage Cities
+                  </Button>
+                )
               ) : (
                 <Button
                   variant="outline"
-                  onClick={() => setIsCityManagementOpen(true)}
-                  className="ml-2"
+                  onClick={handleLoginPrompt}
+                  className="text-gray-500 ml-2"
                 >
                   <Settings className="h-4 w-4 mr-2" />
                   Manage Cities
                 </Button>
               )}
             </PopoverTrigger>
-            <PopoverContent
-              className="w-96 p-0"
-              onInteractOutside={(e) => e.preventDefault()}
-            >
-              <CityManagement onCitiesChange={fetchActiveCities} />
-            </PopoverContent>
+            {isAuthenticated && (
+              <PopoverContent
+                className="w-96 p-0"
+                onInteractOutside={(e) => e.preventDefault()}
+              >
+                <CityManagement onCitiesChange={fetchActiveCities} />
+              </PopoverContent>
+            )}
           </Popover>
 
-          <Switch
-            className="ml-4"
-            checked={isCelsius}
-            onCheckedChange={toggleTemperatureUnit}
-          />
+          {isAuthenticated && user?.role === 'admin' && (
+            <Button
+              variant="outline"
+              className="ml-4"
+              onClick={() => setShowHealth(!showHealth)}
+            >
+              Health
+            </Button>
+          )}
+
+          <Switch checked={isCelsius} onCheckedChange={toggleTemperatureUnit} />
           <span className="ml-2">{isCelsius ? "°C" : "°F"}</span>
+
+          {isAuthenticated ? (
+            <Button
+              variant="outline"
+              onClick={logout}
+              className="ml-2"
+              title="Logout"
+            >
+              <LogOut className="h-4 w-4" />
+            </Button>
+          ) : (
+            <>
+              <Button
+                variant="default"
+                onClick={() => setShowLoginPrompt(true)}
+                className="ml-2"
+              >
+                Login
+              </Button>
+            </>
+          )}
         </div>
       </nav>
 
-      <main className="grid grid-cols-3 gap-4">
+      {showHealth && user?.role === 'admin' && (
+        <HealthCheck isAdmin={user?.role === 'admin'} token={token || undefined} />
+      )}
+
+      <main className="grid grid-cols-3 gap-4 relative">
+        {isRefreshing && (
+          <div className="absolute inset-0 bg-white bg-opacity-60 flex items-center justify-center z-10 rounded-lg">
+            <div className="text-gray-600">Loading...</div>
+          </div>
+        )}
         <Card className="col-span-2">
           <CardHeader>
             <CardTitle>
@@ -323,7 +575,16 @@ export default function WeatherDashboard() {
           setCity={setCity}
         />
       </main>
-      <WeatherVisualization city={city} isCelsius={isCelsius} />
+      {isAuthenticated && <WeatherVisualization city={city} isCelsius={isCelsius} />}
+
+      {/* Login Prompt Dialog */}
+      {showLoginPrompt && (
+        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
+          <div className="bg-white rounded-lg p-6 max-w-md w-full mx-4">
+            <AuthPage onClose={() => setShowLoginPrompt(false)} />
+          </div>
+        </div>
+      )}
     </div>
   );
 }

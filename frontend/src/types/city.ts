@@ -1,6 +1,6 @@
 export interface City {
-    _id: string;
+    _id?: string;
     name: string;
     isActive: boolean;
-    createdAt: string;
+    createdAt?: string;
 }

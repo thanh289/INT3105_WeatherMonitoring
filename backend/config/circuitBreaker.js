@@ -1,13 +1,13 @@
 const CircuitBreaker = require("opossum");
 
 const defaultOptions = {
-  timeout: 10000, // 10 seconds - if API doesn't respond, fail
-  errorThresholdPercentage: 50, // Open circuit if 50% of requests fail
-  resetTimeout: 30000, // After 30s, try again (half-open)
-  rollingCountTimeout: 60000, // Look at last 60 seconds of data
-  rollingCountBuckets: 10, // Divide 60s into 10 buckets (6s each)
-  volumeThreshold: 5, // Need at least 5 requests before opening
-  name: "defaultCircuit",
+    timeout: 10000,                    // 10 seconds - if API doesn't respond, fail
+    errorThresholdPercentage: 70,      // Open circuit if 70% of requests fail (increased tolerance)
+    resetTimeout: 30000,               // After 30s, try again (half-open)
+    rollingCountTimeout: 60000,        // Look at last 60 seconds of data
+    rollingCountBuckets: 10,           // Divide 60s into 10 buckets (6s each)
+    volumeThreshold: 10,               // Need at least 10 requests before opening (increased)
+    name: 'defaultCircuit'
 };
 
 const breakers = new Set();
