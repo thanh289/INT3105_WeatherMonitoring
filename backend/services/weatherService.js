@@ -2,7 +2,7 @@ const axios = require("axios");
 const DailySummary = require("../models/DailySummary");
 const Alert = require("../models/Alert");
 const transporter = require("../utils/nodemailer");
-const { getVietnamDate } = require("../utils/utils");
+const { getVietnamDate, canonicalCityKey } = require("../utils/utils");
 const { createCircuitBreaker } = require("../config/circuitBreaker");
 const { retryAxios } = require("../config/retryConfig");
 const cacheManager = require("../config/cacheManager");
@@ -71,7 +71,7 @@ exports.fetchWeatherDataCore = fetchWeatherDataCore;
  * @description Fetch weather data with CB + retry
  */
 exports.fetchWeatherData = async (city) => {
-  const keyCity = String(city).toLowerCase();
+  const keyCity = canonicalCityKey(String(city));
 
   try {
     const data = await weatherCircuitBreaker.fire(city);
@@ -92,6 +92,18 @@ exports.fetchWeatherData = async (city) => {
 
     // Re-throw other errors
     throw error;
+  }
+};
+
+/**
+ * Provide basic cache statistics for admin/health checks
+ */
+exports.getCacheStats = () => {
+  try {
+    const cacheManager = require("../config/cacheManager");
+    return cacheManager.getCacheMetrics();
+  } catch (e) {
+    return { hitRate: "N/A", cacheSize: 0 };
   }
 };
 
