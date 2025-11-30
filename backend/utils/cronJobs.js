@@ -3,7 +3,9 @@ const weatherService = require("../services/weatherService");
 const City = require("../models/City");
 
 const setupCronJobs = () => {
-  cron.schedule("*/5 * * * *", async () => {
+  // Reduce frequency to every 15 minutes to stay within common free-tier API quotas.
+  // This reduces overall API calls by 3x compared to 5-minute scheduling.
+  cron.schedule("*/15 * * * *", async () => {
     console.time("Weather fetch");
 
     try {

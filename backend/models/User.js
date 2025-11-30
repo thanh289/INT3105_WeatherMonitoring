@@ -20,7 +20,7 @@ const UserSchema = new mongoose.Schema({
   },
   cityQuota: {
     type: Number,
-    default: 10,
+    default: 25,
   },
   role: {
     type: String,

@@ -1,17 +1,18 @@
 const rateLimit = require('express-rate-limit');
 const { ipKeyGenerator } = require('express-rate-limit');
 
-// General API limiter: 100 requests per 15 minutes per IP
-// This protects against both guest and authenticated user abuse
+// General API limiter: 200 requests per 15 minutes per IP
+// Authenticated users will be allowed up to this amount (higher than guests)
 const generalLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
-  max: 100, // Reduced from 200 to 100 for better protection
+  max: 200, // increased to provide stronger incentive for authentication
   standardHeaders: true, // Return rate limit info in the `RateLimit-*` headers
   legacyHeaders: true, // Return `X-RateLimit-*` headers
   skip: (req) => {
-    // Skip health checks - check multiple patterns to ensure it works
+    // Skip health checks and skip authenticated requests (they get higher limits).
     const url = req.originalUrl || req.url;
     const path = req.path;
+    if (req.user) return true; // Authenticated requests are not subject to generalLimiter
     return url.includes('/health') || path.includes('/health') ||
       url === '/api/health' || path === '/health';
   },
@@ -35,11 +36,11 @@ const alertLimiter = rateLimit({
   }
 });
 
-// Guest-specific limiter for weather endpoints: 50 requests per 10 minutes per IP
-// Stricter than general limiter to prevent guest abuse
+// Guest-specific limiter for weather endpoints: 20 requests per 10 minutes per IP
+// Much stricter than authenticated limits to encourage registration
 const guestWeatherLimiter = rateLimit({
   windowMs: 10 * 60 * 1000, // 10 minutes
-  max: 50, // 50 requests per 10 minutes
+  max: 20, // 20 requests per 10 minutes
   standardHeaders: true,
   legacyHeaders: true,
   skip: (req) => {

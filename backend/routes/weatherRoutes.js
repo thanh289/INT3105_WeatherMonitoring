@@ -9,9 +9,10 @@ const { guestWeatherLimiter } = require("../config/rateLimiter");
 
 // Weather data routes - allow guest access with optional auth
 // Apply guest-specific rate limiter (50 req/10min for guests, unlimited for authenticated)
-router.get("/weather/:city", guestWeatherLimiter, optionalAuth, weatherController.getCurrentWeather);
-router.get("/summary/:city", guestWeatherLimiter, optionalAuth, weatherController.getDailySummary);
-router.get("/summaries/:city", guestWeatherLimiter, optionalAuth, weatherController.getSummaries);
+// Ensure optionalAuth runs before guest limiter so authenticated requests are recognized
+router.get("/weather/:city", optionalAuth, guestWeatherLimiter, weatherController.getCurrentWeather);
+router.get("/summary/:city", optionalAuth, guestWeatherLimiter, weatherController.getDailySummary);
+router.get("/summaries/:city", optionalAuth, guestWeatherLimiter, weatherController.getSummaries);
 
 // Public route for default cities (guest mode)
 router.get("/guest/cities", weatherController.getGuestCities);
