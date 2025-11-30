@@ -1,5 +1,6 @@
 const City = require("../models/City");
 const { normalizeCityName } = require("../utils/utils");
+const cacheManager = require("../config/cacheManager");
 
 /**
  * @description Get all cities from database (user's cities only)
@@ -8,8 +9,12 @@ const { normalizeCityName } = require("../utils/utils");
  */
 exports.getAllCities = async (req, res) => {
   try {
-    const userId = req.user._id;
-    const cities = await City.find({ userId }).sort({ name: 1 });
+    const cities = await cacheManager.getCachedOrFetch(
+      "cities:all",
+      async () => {
+        return await City.find().sort({ name: 1 });
+      }
+    );
     res.json(cities);
   } catch (error) {
     console.error("Error fetching cities:", error);
@@ -24,10 +29,12 @@ exports.getAllCities = async (req, res) => {
  */
 exports.getActiveCities = async (req, res) => {
   try {
-    const userId = req.user._id;
-    const cities = await City.find({ userId, isActive: true }).sort({
-      name: 1,
-    });
+    const cities = await cacheManager.getCachedOrFetch(
+      "cities:active",
+      async () => {
+        return await City.find({ isActive: true }).sort({ name: 1 });
+      }
+    );
     res.json(cities);
   } catch (error) {
     console.error("Error fetching active cities:", error);
@@ -43,32 +50,25 @@ exports.getActiveCities = async (req, res) => {
 exports.addCity = async (req, res) => {
   try {
     const { name } = req.body;
-    const userId = req.user._id;
 
     if (!name || !name.trim()) {
       return res.status(400).json({ error: "City name is required" });
     }
 
-    // Check quota
-    const cityCount = await City.countDocuments({ userId });
-    if (cityCount >= req.user.cityQuota) {
-      return res.status(403).json({
-        error: `City quota exceeded. You can only add ${req.user.cityQuota} cities.`,
-      });
-    }
-
     const normalizedName = normalizeCityName(name);
 
-    // Check if city already exists for this user
-    const existingCity = await City.findOne({ userId, name: normalizedName });
+    // Check if city already exists
+    const existingCity = await City.findOne({ name: normalizedName });
     if (existingCity) {
-      return res
-        .status(409)
-        .json({ error: "City already exists in your list" });
+      return res.status(409).json({ error: "City already exists" });
     }
 
-    const city = new City({ name: normalizedName, userId });
+    const city = new City({ name: normalizedName });
     await city.save();
+
+    // Invalidate cities cache
+    await cacheManager.invalidateCache("cities:all");
+    await cacheManager.invalidateCache("cities:active");
 
     res.status(201).json(city);
   } catch (error) {
@@ -86,7 +86,6 @@ exports.updateCity = async (req, res) => {
   try {
     const { id } = req.params;
     const { name, isActive } = req.body;
-    const userId = req.user._id;
 
     const updateData = {};
     if (name !== undefined) {
@@ -96,16 +95,18 @@ exports.updateCity = async (req, res) => {
       updateData.isActive = isActive;
     }
 
-    const city = await City.findOneAndUpdate({ _id: id, userId }, updateData, {
+    const city = await City.findByIdAndUpdate(id, updateData, {
       new: true,
       runValidators: true,
     });
 
     if (!city) {
-      return res
-        .status(404)
-        .json({ error: "City not found or you don't have permission" });
+      return res.status(404).json({ error: "City not found" });
     }
+
+    // Invalidate cities cache
+    await cacheManager.invalidateCache("cities:all");
+    await cacheManager.invalidateCache("cities:active");
 
     res.json(city);
   } catch (error) {
@@ -122,15 +123,16 @@ exports.updateCity = async (req, res) => {
 exports.deleteCity = async (req, res) => {
   try {
     const { id } = req.params;
-    const userId = req.user._id;
 
-    const city = await City.findOneAndDelete({ _id: id, userId });
+    const city = await City.findByIdAndDelete(id);
 
     if (!city) {
-      return res
-        .status(404)
-        .json({ error: "City not found or you don't have permission" });
+      return res.status(404).json({ error: "City not found" });
     }
+
+    // Invalidate cities cache
+    await cacheManager.invalidateCache("cities:all");
+    await cacheManager.invalidateCache("cities:active");
 
     res.json({ message: "City deleted successfully" });
   } catch (error) {
@@ -181,7 +183,6 @@ exports.validateCity = async (req, res) => {
  */
 exports.initializeDefaultCities = async (req, res) => {
   try {
-    const userId = req.user._id;
     const defaultCities = [
       "Hanoi",
       "Ho Chi Minh City",
@@ -194,24 +195,16 @@ exports.initializeDefaultCities = async (req, res) => {
       "Vung Tau",
     ];
 
-    const existingCount = await City.countDocuments({ userId });
+    const existingCount = await City.countDocuments();
     if (existingCount > 0) {
       return res.status(400).json({
-        error: "Cities already initialized for your account",
+        error: "Cities already initialized",
         count: existingCount,
-      });
-    }
-
-    // Check quota
-    if (defaultCities.length > req.user.cityQuota) {
-      return res.status(403).json({
-        error: `Cannot initialize ${defaultCities.length} cities. Your quota is ${req.user.cityQuota}.`,
       });
     }
 
     const cities = defaultCities.map((name) => ({
       name: normalizeCityName(name),
-      userId,
       isActive: true,
     }));
 

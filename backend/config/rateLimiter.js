@@ -1,13 +1,11 @@
 const rateLimit = require('express-rate-limit');
 const { ipKeyGenerator } = require('express-rate-limit');
 
-// General API limiter: 200 requests per 15 minutes per IP
-// Authenticated users will be allowed up to this amount (higher than guests)
 const generalLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000, // 15 minutes
-  max: 200, // increased to provide stronger incentive for authentication
-  standardHeaders: true, // Return rate limit info in the `RateLimit-*` headers
-  legacyHeaders: true, // Return `X-RateLimit-*` headers
+  windowMs: 15 * 60 * 1000,
+  max: 200,
+  standardHeaders: true,
+  legacyHeaders: true,
   skip: (req) => {
     // Skip health checks and skip authenticated requests (they get higher limits).
     const url = req.originalUrl || req.url;
@@ -22,9 +20,10 @@ const generalLimiter = rateLimit({
       retryAfter: '15 minutes'
     });
   }
-});// Alert-specific limiter: 10 requests per hour per IP
+});
+
 const alertLimiter = rateLimit({
-  windowMs: 60 * 60 * 1000, // 1 hour
+  windowMs: 60 * 60 * 1000,
   max: 10,
   standardHeaders: true,
   legacyHeaders: true,
@@ -36,15 +35,12 @@ const alertLimiter = rateLimit({
   }
 });
 
-// Guest-specific limiter for weather endpoints: 20 requests per 10 minutes per IP
-// Much stricter than authenticated limits to encourage registration
 const guestWeatherLimiter = rateLimit({
-  windowMs: 10 * 60 * 1000, // 10 minutes
-  max: 20, // 20 requests per 10 minutes
+  windowMs: 10 * 60 * 1000,
+  max: 20,
   standardHeaders: true,
   legacyHeaders: true,
   skip: (req) => {
-    // Skip for authenticated users - only apply to guests
     return req.user !== undefined && req.user !== null;
   },
   handler: (req, res) => {
@@ -55,16 +51,12 @@ const guestWeatherLimiter = rateLimit({
   }
 });
 
-// Auth-specific limiter: stricter limits to protect login/register endpoints.
-// Uses email (if provided) as the key so that multiple users behind the same IP
-// won't all get blocked when one account is under attack. Falls back to IP.
 const authLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000, // 15 minutes
-  max: 15, // Increased from 8 to 15 attempts per window
+  windowMs: 15 * 60 * 1000,
+  max: 15,
   standardHeaders: true,
   legacyHeaders: true,
   skip: (req) => {
-    // Skip rate limiting for profile endpoint to avoid blocking after rate limit recovery
     return req.path === '/me' || req.originalUrl.includes('/me');
   },
   keyGenerator: (req, res) => {
@@ -73,14 +65,10 @@ const authLimiter = rateLimit({
       if (email && typeof email === 'string' && email.length > 0) {
         return `auth:${email.toLowerCase()}`;
       }
-    } catch (e) {
-      // ignore and fallback to IP
-    }
-    // Use the library helper to generate an IP-based key (handles IPv6 correctly)
+    } catch (e) { }
     return ipKeyGenerator(req, res);
   },
   handler: (req, res) => {
-    // Inform clients how long to wait (seconds)
     const retrySeconds = Math.ceil(15 * 60);
     res.set('Retry-After', String(retrySeconds));
     res.status(429).json({

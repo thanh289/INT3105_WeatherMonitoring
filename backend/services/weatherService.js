@@ -2,9 +2,10 @@ const axios = require("axios");
 const DailySummary = require("../models/DailySummary");
 const Alert = require("../models/Alert");
 const transporter = require("../utils/nodemailer");
-const { getVietnamDate } = require("../utils/utils");
+const { getVietnamDate, canonicalCityKey } = require("../utils/utils");
 const { createCircuitBreaker } = require("../config/circuitBreaker");
 const { retryAxios } = require("../config/retryConfig");
+const cacheManager = require("../config/cacheManager");
 
 const API_KEY = process.env.OPENWEATHERMAP_API_KEY;
 const WEATHERAPI_KEY = process.env.WEATHERAPI_KEY;
@@ -13,7 +14,7 @@ const mailID = process.env.MAIL_ID;
 const weatherCircuitBreaker = createCircuitBreaker(fetchWeatherDataCore, {
   name: "OpenWeatherMapAPI",
   timeout: 15000,
-  volumeThreshold: 10,  // Increased from 3 to 10 to handle traffic spikes
+  volumeThreshold: 10,
   errorThresholdPercentage: 70,
 });
 
@@ -22,14 +23,14 @@ const emailCircuitBreaker = createCircuitBreaker(sendEmailCore, {
   errorThresholdPercentage: 60,
   resetTimeout: 60000,
   rollingCountTimeout: 120000,
-  volumeThreshold: 5,  // Increased from 2 to 5
+  volumeThreshold: 5,
   name: "EmailService",
 });
 
 const weatherAPICircuitBreaker = createCircuitBreaker(fetchWeatherAPICore, {
   name: "WeatherAPIService",
   timeout: 15000,
-  volumeThreshold: 10,  // Increased from 3 to 10
+  volumeThreshold: 10,
   errorThresholdPercentage: 70,
 });
 
@@ -40,7 +41,7 @@ const weatherAPICircuitBreaker = createCircuitBreaker(fetchWeatherAPICore, {
 async function fetchWeatherDataCore(city) {
   try {
     const response = await retryAxios.get(
-      `http://api.openweathermap.org/data/2.5/weather?q=${city}&appid=${API_KEY}&units=metric`
+      `https://api.openweathermap.org/data/2.5/weather?q=${city}&appid=${API_KEY}&units=metric`
     );
     return response.data;
   } catch (error) {
@@ -67,118 +68,62 @@ async function fetchWeatherDataCore(city) {
 exports.fetchWeatherDataCore = fetchWeatherDataCore;
 
 /**
- * @description Core function to fetch weather data from WeatherAPI.com
- * Will be wrapped by circuit breaker
- */
-async function fetchWeatherAPICore(city) {
-  try {
-    const response = await retryAxios.get(
-      `http://api.weatherapi.com/v1/current.json?key=${WEATHERAPI_KEY}&q=${city}&aqi=no`
-    );
-
-    const data = response.data;
-    // Transform WeatherAPI.com format to OpenWeatherMap format
-    const transformed = {
-      name: data.location.name,
-      sys: {
-        country: data.location.country,
-        sunrise: Math.floor(new Date().setHours(6, 0, 0, 0) / 1000), // Approximate
-        sunset: Math.floor(new Date().setHours(18, 0, 0, 0) / 1000),
-      },
-      main: {
-        temp: data.current.temp_c,
-        feels_like: data.current.feelslike_c,
-        temp_min: data.current.temp_c - 2, // Approximate
-        temp_max: data.current.temp_c + 2,
-        pressure: data.current.pressure_mb,
-        humidity: data.current.humidity,
-      },
-      wind: {
-        speed: data.current.wind_kph / 3.6, // Convert kph to m/s
-        deg: data.current.wind_degree,
-      },
-      weather: [
-        {
-          main: data.current.condition.text,
-          description: data.current.condition.text.toLowerCase(),
-          icon: "01d", // Default icon
-        },
-      ],
-      clouds: { all: data.current.cloud },
-      visibility: data.current.vis_km * 1000, // Convert to meters
-      dt: data.current.last_updated_epoch,
-      timezone: data.location.tz_id,
-      _source: "weatherapi.com",
-    };
-
-    return transformed;
-  } catch (error) {
-    if (error.response) {
-      const status = error.response.status;
-      if (status === 404 || status === 400) {
-        return { error: "CITY_NOT_FOUND", city, status };
-      } else if (status === 401 || status === 403) {
-        return { error: "INVALID_API_KEY", status };
-      } else if (status === 429) {
-        throw new Error(
-          "Rate limit exceeded - too many requests to WeatherAPI"
-        );
-      }
-    }
-    throw error;
-  }
-}
-exports.fetchWeatherAPICore = fetchWeatherAPICore;
-
-/**
- * @description Fetch weather data from WeatherAPI with CB + retry
- */
-async function fetchWeatherDataFromWeatherAPI(city) {
-  try {
-    const data = await weatherAPICircuitBreaker.fire(city);
-
-    if (data?.error === "CITY_NOT_FOUND") {
-      throw new Error(`City "${city}" not found in WeatherAPI`);
-    }
-    if (data?.error === "INVALID_API_KEY") {
-      throw new Error("Invalid WeatherAPI key");
-    }
-
-    return data;
-  } catch (error) {
-    if (error.message && error.message.includes("Breaker is open")) {
-      throw new Error("WeatherAPI Service Unavailable (Circuit Open)");
-    }
-    throw error;
-  }
-}
-
-/**
- * @description Fetch weather data with CB + retry + fallback to WeatherAPI.com
+ * @description Fetch weather data with cache-aside pattern (delegated to cacheManager)
+ *
+ * Flow:
+ * 1. Check cache (Redis L1 → MongoDB L2)
+ * 2. If cache MISS → call API via circuit breaker
+ * 3. Write to cache (both L1 and L2)
+ * 4. On circuit breaker OPEN → fallback to cache
  */
 exports.fetchWeatherData = async (city) => {
-  try {
-    const data = await weatherCircuitBreaker.fire(city);
+  const keyCity = canonicalCityKey(String(city));
 
-    if (data?.error === "CITY_NOT_FOUND") {
-      // Try fallback to WeatherAPI.com
-      console.log(
-        `[Fallback] OpenWeatherMap didn't find "${city}", trying WeatherAPI.com...`
-      );
-      return await fetchWeatherDataFromWeatherAPI(city);
-    }
-    if (data?.error === "INVALID_API_KEY") {
-      throw new Error("Invalid API key");
-    }
+  try {
+    const data = await cacheManager.getCachedOrFetch(keyCity, async () => {
+      const apiData = await weatherCircuitBreaker.fire(city);
+
+      if (apiData?.error === "CITY_NOT_FOUND") {
+        throw new Error(`City "${city}" not found in OpenWeatherMap`);
+      }
+      if (apiData?.error === "INVALID_API_KEY") {
+        throw new Error("Invalid API key");
+      }
+
+      return apiData;
+    });
 
     return data;
   } catch (error) {
     if (error.message && error.message.includes("Breaker is open")) {
-      // console.error(`Circuit is OPEN for OpenWeatherMap API`);
-      throw new Error("Service Unavailable (Circuit Open)");
+      console.warn(
+        `Circuit Breaker OPEN for ${keyCity}, trying cache fallback...`
+      );
+
+      const cachedData = await cacheManager.getFromCache(keyCity);
+      if (cachedData) {
+        cachedData._circuit_breaker_fallback = true;
+        console.log(`[CB Fallback] Cache: ${keyCity}`);
+        return cachedData;
+      }
+
+      console.error(`No cache available for ${keyCity} during CB open`);
+      throw new Error("Service Unavailable (Circuit Open, No Cache Available)");
     }
-    // Re=throw other error
+
     throw error;
+  }
+};
+
+/**
+ * Provide basic cache statistics for admin/health checks
+ */
+exports.getCacheStats = () => {
+  try {
+    const cacheManager = require("../config/cacheManager");
+    return cacheManager.getCacheMetrics();
+  } catch (e) {
+    return { hitRate: "N/A", cacheSize: 0 };
   }
 };
 
@@ -438,12 +383,12 @@ exports.getCircuitBreakerStats = () => {
       stats: weatherCircuitBreaker.stats,
     },
     weatherAPI: {
-      state: weatherAPICircuitBreaker.opened
+      state: weatherCircuitBreaker.opened
         ? "OPEN"
-        : weatherAPICircuitBreaker.halfOpen
+        : weatherCircuitBreaker.halfOpen
           ? "HALF_OPEN"
           : "CLOSED",
-      stats: weatherAPICircuitBreaker.stats,
+      stats: weatherCircuitBreaker.stats,
     },
     emailService: {
       state: emailCircuitBreaker.opened
@@ -453,15 +398,5 @@ exports.getCircuitBreakerStats = () => {
           : "CLOSED",
       stats: emailCircuitBreaker.stats,
     },
-  };
-};
-/**
- * @description Provide basic cache statistics for health checks.
- * Currently the app does not use an application cache, so return placeholder values.
- */
-exports.getCacheStats = () => {
-  return {
-    hitRate: "N/A",
-    cacheSize: 0,
   };
 };

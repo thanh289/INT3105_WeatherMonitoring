@@ -8,7 +8,7 @@ const retryAxios = axios.create({
 
 
 axiosRetry.default(retryAxios, {
-    retries: 3, // Total of 4 attempts 
+    retries: 2, // Total of 3 attempts (reduced from 4 to avoid excessive wait)
 
     retryDelay: (retryCount, error) => {
         // Use full jitter strategy for better retry
@@ -18,7 +18,7 @@ axiosRetry.default(retryAxios, {
         // Full jitter: random từ 0 đến maxDelay
         const delay = Math.random() * maxDelay;
 
-        console.log(`[Retry ${retryCount}/3] Waiting ${delay.toFixed(0)}ms`);
+        console.log(`[Retry ${retryCount}/2] Waiting ${delay.toFixed(0)}ms`);
         return delay;
     },
 
@@ -61,7 +61,7 @@ axiosRetry.default(retryAxios, {
 
     // After all retries
     onRetry: (retryCount, error, requestConfig) => {
-        if (retryCount === 3) {
+        if (retryCount === 2) {
             console.error('[Max Retries] Failed to fetch data');
         }
     },

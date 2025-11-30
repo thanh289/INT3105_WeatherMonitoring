@@ -2,6 +2,7 @@ const weatherService = require("../services/weatherService");
 const DailySummary = require("../models/DailySummary");
 const Alert = require("../models/Alert");
 const { getVietnamDate, normalizeCityName } = require("../utils/utils");
+const cacheManager = require("../config/cacheManager");
 
 /**
  * @description Fetches the current weather data for a specific city
@@ -39,14 +40,20 @@ exports.getDailySummary = async (req, res) => {
     const normalizedCity = normalizeCityName(req.params.city);
     const today = getVietnamDate();
 
-    // Return shared summary (userId = null) - same data for all users
-    const summary = await DailySummary.findOne({
-      city: normalizedCity,
-      date: today,
-      userId: null,
+    // Use canonical key for cache to avoid duplicates caused by different spellings
+    const { canonicalCityKey } = require("../utils/utils");
+    const cacheKey = `summary:${canonicalCityKey(normalizedCity)}:${today}`;
+
+    const summary = await cacheManager.getCachedOrFetch(cacheKey, async () => {
+      return await DailySummary.findOne({
+        city: normalizedCity,
+        date: today,
+      });
     });
+
     res.json(summary);
   } catch (error) {
+    console.error("Error fetching daily summary:", error);
     res.status(500).json({ error: "Failed to fetch daily summary" });
   }
 };
@@ -61,14 +68,23 @@ exports.getDailySummary = async (req, res) => {
 exports.getSummaries = async (req, res) => {
   try {
     const normalizedCity = normalizeCityName(req.params.city);
+    const { canonicalCityKey } = require("../utils/utils");
+    const cacheKey = `summaries:${canonicalCityKey(normalizedCity)}`;
 
-    // Return shared summaries (userId = null) - same data for all users
-    const summaries = await DailySummary.find({
-      city: normalizedCity,
-      userId: null,
-    });
+    const summaries = await cacheManager.getCachedOrFetch(
+      cacheKey,
+      async () => {
+        return await DailySummary.find({
+          city: normalizedCity,
+        })
+          .sort({ date: -1 })
+          .limit(30); // Last 30 days
+      }
+    );
+
     res.json(summaries);
   } catch (error) {
+    console.error("Error fetching summaries:", error);
     res.status(500).json({ error: "Failed to fetch summaries" });
   }
 };

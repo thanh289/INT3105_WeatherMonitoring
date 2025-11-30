@@ -29,7 +29,7 @@ export default function WeatherDashboard() {
   const [dailySummary, setDailySummary] = useState(null);
   const [otherCitiesData, setOtherCitiesData] = useState<WeatherData[]>([]);
   const [isLoading, setIsLoading] = useState(true);
-  const [isRefreshing, setIsRefreshing] = useState(false); // For city switching
+  const [isRefreshing, setIsRefreshing] = useState(false);
   const [error, setError] = useState("");
   const [isPopoverOpen, setIsPopoverOpen] = useState(false);
   const [showHealth, setShowHealth] = useState(false);
@@ -51,18 +51,17 @@ export default function WeatherDashboard() {
   }, [token, isAuthenticated, isGuest]);
 
   useEffect(() => {
-    // Wait until cities are loaded
     if (cities.length > 0) {
       // Clear previous debounce timer
       if (debounceTimerRef.current) {
         clearTimeout(debounceTimerRef.current);
       }
 
-      // Debounce fetch to avoid spam
+      // debound
       debounceTimerRef.current = setTimeout(() => {
         const isFirstLoad = weatherData === undefined;
         fetchWeatherData(city, isFirstLoad);
-      }, 300); // Wait 300ms after last city change
+      }, 300);
 
       return () => {
         if (debounceTimerRef.current) {
@@ -76,15 +75,13 @@ export default function WeatherDashboard() {
   // Fetch other cities data only when cities list changes, not on every city switch
   useEffect(() => {
     if (cities.length > 0) {
-      // Delay initial fetch by 1 second to let main weather data load first
       const initialFetchTimeout = setTimeout(() => {
         fetchOtherCitiesData();
-      }, 1000);
+      }, 300);
 
-      // Auto-refresh sidebar every 5 minutes (increased from 2 minutes)
       const intervalId = setInterval(() => {
         fetchOtherCitiesData();
-      }, 5 * 60 * 1000); // 5 minutes
+      }, 5 * 60 * 1000);
 
       return () => {
         clearTimeout(initialFetchTimeout);
@@ -164,9 +161,7 @@ export default function WeatherDashboard() {
       setWeatherData(data);
 
       fetchDailySummary(city);
-      // Don't fetch other cities here - it's already fetched once on cities change
     } catch (error) {
-      // Don't show error if request was cancelled
       if (error instanceof Error && error.name === 'AbortError') {
         return;
       }
@@ -219,8 +214,6 @@ export default function WeatherDashboard() {
       const data = await response.json();
       setCities(data);
 
-      // Stop initial loading - weather fetch will manage its own loading state
-      // This ensures we don't get stuck on loading screen
       setIsLoading(false);
     } catch (error) {
       console.error("Error fetching cities:", error);
@@ -241,10 +234,8 @@ export default function WeatherDashboard() {
         headers["Authorization"] = `Bearer ${token}`;
       }
 
-      // Throttle requests to avoid overwhelming server - 2 at a time with 400ms delay
-      // This significantly reduces spike traffic on page reload
       const results: WeatherData[] = [];
-      const batchSize = 2; // Reduced from 3 to 2
+      const batchSize = 3;
 
       for (let i = 0; i < activeCityNames.length; i += batchSize) {
         const batch = activeCityNames.slice(i, i + batchSize);
@@ -268,9 +259,8 @@ export default function WeatherDashboard() {
         const batchResults = await Promise.all(batchPromises);
         results.push(...batchResults.filter(r => r !== null));
 
-        // Increased delay between batches from 200ms to 400ms
         if (i + batchSize < activeCityNames.length) {
-          await new Promise(resolve => setTimeout(resolve, 400));
+          await new Promise(resolve => setTimeout(resolve, 200));
         }
       }
 

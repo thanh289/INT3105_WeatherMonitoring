@@ -9,7 +9,13 @@ const connectDB = require("./config/database");
 const weatherRoutes = require("./routes/weatherRoutes");
 const cityRoutes = require("./routes/cityRoutes");
 const authRoutes = require("./routes/authRoutes");
+const adminRoutes = require("./routes/adminRoutes");
+
+const { initRedis } = require("./config/redis");
 const setupCronJobs = require("./utils/cronJobs");
+
+
+require("dotenv").config();
 
 const app = express();
 
@@ -17,14 +23,13 @@ const corsOptions = {
   origin: [
     "https://weather.rohanjaiswal.in",
     "https://www.weather.rohanjaiswal.in",
-    "http://localhost:5173", //  Vite default port
-    "http://localhost:3000", //  Alternative React port
-    "http://localhost:5174", //  Alternative Vite port
+    "http://localhost:5173",
+    "http://localhost:3000",
+    "http://localhost:5174",
   ],
-  // origin: true,
   methods: "GET,HEAD,PUT,PATCH,POST,DELETE",
   allowedHeaders: ["Content-Type", "Authorization"],
-  exposedHeaders: ["Retry-After", "RateLimit-Limit", "RateLimit-Remaining", "RateLimit-Reset"], // Expose rate limit headers
+  exposedHeaders: ["Retry-After", "RateLimit-Limit", "RateLimit-Remaining", "RateLimit-Reset"],
   credentials: true,
 };
 
@@ -44,8 +49,8 @@ app.use(
 app.use(cors(corsOptions));
 app.use(express.json());
 
-
 connectDB();
+initRedis();
 setupCronJobs();
 
 // Ensure optionalAuth runs for API routes before any general rate limiting
@@ -61,6 +66,7 @@ app.use("/api", generalLimiter);
 app.use("/api/auth", authRoutes);
 app.use("/api", weatherRoutes);
 app.use("/api", cityRoutes);
+app.use("/admin", adminRoutes);
 
 const port = process.env.PORT || 3001;
 app.listen(port, () => {
