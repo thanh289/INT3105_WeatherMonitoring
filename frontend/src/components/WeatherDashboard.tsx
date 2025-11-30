@@ -23,7 +23,7 @@ import { cache, CacheTTL } from "@/utils/cache";
 
 export default function WeatherDashboard() {
   const { user, token, logout, isAuthenticated, isGuest } = useAuth();
-  const [city, setCity] = useState("Hanoi");
+  const [city, setCity] = useState(() => localStorage.getItem("lastViewedCity") || "");
   const [tmp, setTmp] = useState("");
   const [isCelsius, setIsCelsius] = useState(true);
   const [weatherData, setWeatherData] = useState<WeatherData>();
@@ -60,7 +60,10 @@ export default function WeatherDashboard() {
   }, [token, isAuthenticated, isGuest]);
 
   useEffect(() => {
-    if (cities.length > 0) {
+    if (cities.length > 0 && city) {
+      // Save last viewed city to localStorage
+      localStorage.setItem("lastViewedCity", city);
+
       // Check if we already have this city's data in sidebar
       const cachedCityData = otherCitiesData.find(c => c.name === city);
       if (cachedCityData) {
@@ -114,6 +117,11 @@ export default function WeatherDashboard() {
       const data = await response.json();
       setCities(data);
 
+      // Set initial city if not already set
+      if (!city && data.length > 0) {
+        setCity(data[0].name);
+      }
+
       // Cache guest cities
       cache.set(cacheKey, data, CacheTTL.CITIES);
 
@@ -121,14 +129,21 @@ export default function WeatherDashboard() {
     } catch (error) {
       console.error("Error fetching guest cities:", error);
       // Fallback to default cities if API fails
-      setCities([
+      const defaultCities = [
         { name: "Hanoi", isActive: true },
         { name: "Ho Chi Minh City", isActive: true },
         { name: "Chicago", isActive: true },
         { name: "New York", isActive: true },
         { name: "London", isActive: true },
         { name: "Tokyo", isActive: true },
-      ]);
+      ];
+      setCities(defaultCities);
+
+      // Set initial city if not already set
+      if (!city) {
+        setCity(defaultCities[0].name);
+      }
+
       setIsLoading(false);
     }
   };
@@ -289,6 +304,14 @@ export default function WeatherDashboard() {
       if (!response.ok) throw new Error("Failed to fetch cities");
       const data = await response.json();
       setCities(data);
+
+      // Set initial city if not already set or if current city is not in the list
+      if (data.length > 0) {
+        const currentCityExists = data.some((c: City) => c.name === city);
+        if (!city || !currentCityExists) {
+          setCity(data[0].name);
+        }
+      }
 
       // Cache cities list
       cache.set(cacheKey, data, CacheTTL.CITIES);
