@@ -165,10 +165,10 @@ export default function AuthPage({ onClose }: AuthPageProps) {
                 Free Account Includes:
               </h4>
               <ul className="text-sm space-y-1 text-gray-700">
-                <li>✓ Monitor up to 10 cities</li>
-                <li>✓ Personal weather dashboard</li>
-                <li>✓ Custom weather alerts</li>
-                <li>✓ Historical data & trends</li>
+                <li>Monitor up to 20 cities</li>
+                <li>Personal weather dashboard</li>
+                <li>Custom weather alerts</li>
+                <li>Historical data & trends</li>
               </ul>
             </div>
           )}

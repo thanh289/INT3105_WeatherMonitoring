@@ -11,18 +11,11 @@ const defaultOptions = {
 };
 
 const breakers = new Set();
-/**
- * Create a circuit breaker for a specific function
- * @param {Function} asyncFunction - The async function to protect
- * @param {Object} options - Circuit breaker options (optional)
- * @returns {CircuitBreaker} Configured circuit breaker
- * FIX memory leak
- */
+
 function createCircuitBreaker(asyncFunction, options = {}) {
   const config = { ...defaultOptions, ...options };
   const breaker = new CircuitBreaker(asyncFunction, config);
 
-  // Event listeners for monitoring
   const listeners = {
     open: () => {
       console.error(`Circuit Breaker OPENED: ${config.name}`);
@@ -51,7 +44,6 @@ function createCircuitBreaker(asyncFunction, options = {}) {
     breaker.on(event, handler);
   });
 
-  // Add cleanup method
   breaker.cleanup = () => {
     Object.entries(listeners).forEach(([event, handler]) => {
       breaker.removeListener(event, handler);
@@ -59,7 +51,6 @@ function createCircuitBreaker(asyncFunction, options = {}) {
   };
 
   breakers.add(breaker);
-  // store name on breaker for easy lookup
   try {
     breaker._cbName =
       config.name || config.name === undefined ? config.name : "unnamed";
@@ -69,11 +60,6 @@ function createCircuitBreaker(asyncFunction, options = {}) {
   return breaker;
 }
 
-/**
- * Get circuit breaker statistics
- * @param {CircuitBreaker} breaker - The circuit breaker instance
- * @returns {Object} Statistics object
- */
 function getStats(breaker) {
   const stats = breaker.stats;
   return {
@@ -92,16 +78,10 @@ function getStats(breaker) {
   };
 }
 
-// Cleanup all breakers on process exit
 function cleanupAllBreakers() {
   breakers.forEach((b) => b.cleanup());
 }
 
-/**
- * Find a breaker by its configured name (returns first match)
- * @param {string} name
- * @returns {CircuitBreaker|undefined}
- */
 function getBreakerByName(name) {
   for (const b of breakers) {
     if (b._cbName === name) return b;

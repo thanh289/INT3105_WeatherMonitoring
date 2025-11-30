@@ -4,14 +4,6 @@ const Alert = require("../models/Alert");
 const { getVietnamDate, normalizeCityName } = require("../utils/utils");
 const cacheManager = require("../config/cacheManager");
 
-/**
- * @description Fetches the current weather data for a specific city
- * using the OpenWeatherMap API via weatherService.
- * Handles 404 (city not found) and general server errors.
- *
- * @route GET /api/weather/:city
- * @returns {Object} JSON response with current weather data or error message
- */
 exports.getCurrentWeather = async (req, res) => {
   try {
     const normalizedCity = normalizeCityName(req.params.city);
@@ -23,7 +15,6 @@ exports.getCurrentWeather = async (req, res) => {
         error: "City not found. Please check the city name and try again.",
       });
     }
-    console.error("Weather fetch error:", error.message);
     res.status(500).json({ error: "Failed to fetch weather data" });
   }
 };

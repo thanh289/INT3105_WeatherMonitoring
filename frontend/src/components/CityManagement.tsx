@@ -303,7 +303,7 @@ export default function CityManagement({
         {cities.length === 0 && (
           <div className="mb-4 p-4 bg-blue-50 rounded-lg border border-blue-200">
             <p className="text-sm text-blue-800 mb-3">
-              👋 Get started quickly with popular cities or add your own!
+              Get started quickly with popular cities or add your own!
             </p>
             <Button
               onClick={handleInitializeDefault}
@@ -337,7 +337,7 @@ export default function CityManagement({
         <div className="space-y-2">
           {cities.length === 0 ? (
             <p className="text-center text-gray-400 py-6 text-sm">
-              No cities yet. Start by adding a city above ☝️
+              No cities yet. Start by adding a city above.
             </p>
           ) : (
             cities.map((city) => (
@@ -382,7 +382,7 @@ export default function CityManagement({
             {cities.filter((c) => c.isActive).length} / {cities.length}
           </p>
           <p className="text-xs text-gray-500">
-            💡 Only active cities are monitored and appear in the sidebar. Toggle the power button to activate/deactivate cities.
+            Only active cities are monitored and appear in the sidebar. Toggle the power button to activate/deactivate cities.
           </p>
         </div>
       </CardContent>

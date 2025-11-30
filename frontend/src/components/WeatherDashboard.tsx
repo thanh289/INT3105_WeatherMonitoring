@@ -447,7 +447,7 @@ export default function WeatherDashboard() {
     return (
       <div className="flex flex-col justify-center items-center h-screen gap-4 bg-gray-50">
         <div className="text-center max-w-md p-8 bg-white rounded-lg shadow-lg">
-          <div className="text-6xl mb-4">🌤️</div>
+          <div className="text-6xl mb-4"></div>
           <h2 className="text-2xl font-bold mb-2">Welcome to Weather Dashboard!</h2>
           <p className="text-gray-600 mb-6">
             Get started by adding cities you want to track. You can add up to {user?.cityQuota || 20} cities.
