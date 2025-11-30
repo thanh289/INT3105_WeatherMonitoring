@@ -1,158 +1,333 @@
 # Weather Monitoring System
 
-Base project was taken from https://github.com/Deadrohan19/weather-monitoring
+Dự án gốc: https://github.com/Deadrohan19/weather-monitoring
 
-## 🚀 Quick Start
+---
 
-**New here?** Follow these guides:
+## Tổng Quan
 
-- 📘 **[QUICK_START.md](./QUICK_START.md)** - Setup trong 5 phút (Windows)
-- 📗 **[DEPLOYMENT.md](./DEPLOYMENT.md)** - Hướng dẫn đầy đủ deployment
-- 📕 **[REDIS_SETUP.md](./REDIS_SETUP.md)** - Setup Redis cache (optional)
+Hệ thống giám sát thời tiết cung cấp:
 
-## Overview
+- **Dữ liệu thời tiết thời gian thực** từ OpenWeatherMap API với WeatherAPI.com làm fallback
+- **Cache thông minh** với Redis giúp tăng tốc 50-100 lần
+- **Xác thực người dùng** với JWT và kiểm soát truy cập dựa trên vai trò
+- **Tóm tắt hàng ngày** với tính toán tự động mỗi 15 phút
+- **Cảnh báo thông minh** qua email khi nhiệt độ vượt ngưỡng
+- **Kiến trúc bền vững** với circuit breaker và retry pattern
 
-This Weather Monitoring System is a full-stack application that fetches real-time weather data for multiple cities, calculates daily summaries, and provides alerting capabilities based on user-defined thresholds.
+**Lớp học phần**: Kiến trúc phần mềm - INT3105 2
 
-## Features
+**Giảng viên hướng dẫn**: Ths. Trần Mạnh Cường
 
-- Real-time weather data fetching for multiple cities
-- Daily weather summaries including average, maximum, and minimum temperatures
-- User-configurable weather alerts
-- RESTful API for weather data and alerts
-- Frontend dashboard for data visualization
-- **⚡ Redis cache-aside pattern** - 10-50x faster response times
-- **🔄 Circuit breaker** - Resilient API calls
-- **🎯 Multi-level cache** - Redis (L1) + MongoDB (L2)
+**Thành viên nhóm 14:**
 
-## Tech Stack
+1. Trần Duy Thành -
+2. Dương Anh Tuấn -
+3. Nguyễn Lê Anh Tuấn -
+4. Nguyễn Tuấn Nghĩa - 23021648
 
-- Backend: Node.js with Express.js
-- Frontend: React.js
-- Database: MongoDB
-- Cache: Redis (with MongoDB fallback)
+---
 
-## Prerequisites
+## Tính Năng
 
-Before you begin, ensure you have met the following requirements:
+### Tính Năng Cơ Bản
 
-- Node.js (v14 or later)
-- npm (v6 or later)
-- MongoDB (v4 or later)
-- Redis (optional but recommended for caching - see [REDIS_SETUP.md](./REDIS_SETUP.md))
-- An OpenWeatherMap API key
+- **Giám Sát Đa Thành Phố** - Theo dõi thời tiết không giới hạn số thành phố (có quota user)
+- **Dữ Liệu Thời Gian Thực** - Điều kiện thời tiết cập nhật mỗi 15 phút
+- **Phân Tích Lịch Sử** - Lịch sử thời tiết 30 ngày với trực quan hóa xu hướng
+- **Cảnh Báo Thông Minh** - Thông báo email cho ngưỡng nhiệt độ tùy chỉnh
+- **Quản Lý Người Dùng** - Xác thực bảo mật với danh sách thành phố cá nhân
 
-## Installation
+### Tính Năng Nâng Cao (So với hệ thống gốc)
 
-1. Clone the repository:
+- **Redis Cache-Aside Pattern** - Tăng tốc nhiều lần với cache thông minh
+- **Fallback API Pattern** - Tự động chuyển sang WeatherAPI.com khi OpenWeatherMap lỗi
+- **Circuit Breaker** - Giảm thiểu ảnh hưởng khi API bên ngoài lỗi
+- **Retry Logic** - Tự động thử lại cho lỗi tạm thời (3 lần)
+- **Rate Limiting** - Bảo vệ chống lạm dụng API
+- **Response Compression** - Giảm băng thông với nén gzip
+- **Health Monitoring** - Endpoint `/api/health` để kiểm tra trạng thái
 
-```
+---
+
+## Công Nghệ Sử Dụng
+
+### Backend
+
+- **Runtime**: Node.js v14+
+- **Framework**: Express.js
+- **Database**: MongoDB v4+ (Mongoose ODM)
+- **Cache**: Redis (ioredis client)
+- **Authentication**: JWT + bcryptjs
+- **Email**: Nodemailer
+- **Resilience**: Opossum (Circuit Breaker), Axios-retry
+- **Scheduling**: node-cron
+
+### Frontend
+
+- **Framework**: React 18+
+- **Build Tool**: Vite
+- **UI Components**: Custom components với Tailwind CSS
+- **Charts**: Chart.js + react-chartjs-2
+- **HTTP Client**: Axios
+- **State Management**: React Hooks
+
+### DevOps
+
+- **Containerization**: Hỗ trợ Docker
+- **Monitoring**: Health check endpoints
+- **Performance**: Redis metrics, Cache hit rate tracking
+
+## Yêu Cầu Hệ Thống
+
+Trước khi bắt đầu, đảm bảo bạn đã cài đặt:
+
+- Node.js
+- npm
+- MongoDB
+- Redis
+- OpenWeatherMap API Key
+
+---
+
+## Cài Đặt
+
+### 1. Clone Repository
+
+```bash
 git clone https://github.com/thanh289/INT3105_WeatherMonitoring.git
+cd INT3105_WeatherMonitoring
 ```
 
-2. Install backend dependencies:
+### 2. Cài Đặt Backend Dependencies
 
-```
+```bash
 npm install
 ```
 
-3. Install frontend dependencies:
+### 3. Cài Đặt Frontend Dependencies
 
-```
+```bash
 cd frontend
 npm install
+cd ..
 ```
 
-4. Create a `.env` file in the `project` directory with the following content:
+### 4. Cấu Hình MongoDB
 
+**Tùy Chọn A: MongoDB Local**
+
+```bash
+# Cài đặt MongoDB Community Edition
+# https://www.mongodb.com/docs/manual/installation/
+
+# Khởi động MongoDB service
+mongod --dbpath /path/to/data/directory
 ```
-MONGODB_URI=your_mongodb_connection_string
-OPENWEATHERMAP_API_KEY=your_openweathermap_api_key
+
+**Tùy Chọn B: MongoDB Atlas (Cloud)**
+
+1. Tạo tài khoản miễn phí tại [MongoDB Atlas](https://www.mongodb.com/cloud/atlas)
+2. Tạo một cluster
+3. Lấy connection string
+4. Thêm địa chỉ IP vào whitelist
+
+### 5. Lấy API Keys
+
+#### OpenWeatherMap API (Primary)
+
+1. Đăng ký tại [OpenWeatherMap](https://openweathermap.org/api)
+2. Lấy API key miễn phí từ dashboard
+3. Free tier: 1,000 calls/ngày (đủ dùng với cache)
+
+#### WeatherAPI.com (Fallback)
+
+1. Đăng ký tại [WeatherAPI.com](https://www.weatherapi.com/)
+2. Lấy API key miễn phí
+3. Free tier: 1,000,000 calls/tháng
+4. **Lưu ý**: API này làm fallback khi OpenWeatherMap lỗi hoặc circuit breaker mở
+
+---
+
+## Cài Đặt Redis
+
+Redis giúp tăng tốc độ phản hồi thông qua cache thông minh. Dưới đây là các tùy chọn cài đặt:
+
+### Tùy Chọn 1: Docker
+
+```bash
+# Pull và chạy Redis trong container
+docker run -d --name redis-weather -p 6379:6379 redis:alpine
+
+# Kiểm tra đang chạy
+docker ps | grep redis-weather
+
+# Xem logs
+docker logs redis-weather
+
+# Dừng Redis
+docker stop redis-weather
+
+# Khởi động lại Redis
+docker start redis-weather
+```
+
+---
+
+### Tùy Chọn 2: Windows (Memurai)
+
+1. Tải [Memurai](https://www.memurai.com/get-memurai) (Redis cho Windows)
+2. Cài đặt file MSI
+3. Khởi động Memurai service:
+
+```powershell
+# Khởi động service
+net start Memurai
+
+# Kiểm tra trạng thái
+sc query Memurai
+
+# Test kết nối
+memurai-cli ping
+# Phải trả về: PONG
+```
+
+**Memurai chạy mặc định trên port 6379**
+
+---
+
+### Tùy Chọn 3: Linux/macOS (Native)
+
+**Ubuntu/Debian:**
+
+```bash
+sudo apt update
+sudo apt install redis-server
+
+# Khởi động Redis
+sudo systemctl start redis-server
+
+# Bật tự động khởi động
+sudo systemctl enable redis-server
+
+# Test
+redis-cli ping
+```
+
+**macOS:**
+
+```bash
+# Dùng Homebrew
+brew install redis
+
+# Khởi động Redis
+brew services start redis
+
+# Test
+redis-cli ping
+```
+
+---
+
+### Tùy Chọn 4: Cloud Redis (Production)
+
+**Khuyến nghị cho triển khai production:**
+
+- **Redis Cloud**: [redis.com/try-free](https://redis.com/try-free/) - 30MB miễn phí
+- **AWS ElastiCache**: Redis được quản lý trên AWS
+- **Azure Cache for Redis**: Redis được quản lý trên Azure
+- **Google Cloud Memorystore**: Redis được quản lý trên GCP
+
+---
+
+## Cấu Hình
+
+### Backend Environment Variables
+
+Tạo file `.env` trong thư mục gốc project:
+
+```env
+# Cấu hình MongoDB
+MONGODB_URI=mongodb://localhost:27017/weather-monitoring
+# Hoặc MongoDB Atlas:
+# MONGODB_URI=mongodb+srv://username:password@cluster.mongodb.net/weather-monitoring
+
+# API Keys
+OPENWEATHERMAP_API_KEY=your_openweathermap_api_key_here
+WEATHERAPI_KEY=your_weatherapi_key_here
+
+# Cấu hình Redis
 REDIS_URL=redis://localhost:6379
+# Cho Redis Cloud:
+# REDIS_URL=redis://username:password@host:port
+
 CACHE_TTL_SECONDS=300
 PORT=5000
-MAIL_ID=your_email_id
-APP_PASS=your_email_app_password
+NODE_ENV=development
+
+MAIL_ID=your_email@gmail.com
+APP_PASS=your_app_specific_password
+
+JWT_SECRET=your_super_secret_jwt_key_change_this_in_production
 ```
 
-> **Note**: Redis is optional but highly recommended for better performance. See [REDIS_SETUP.md](./REDIS_SETUP.md) for Redis installation and configuration guide. 5. Create another `.env` file in `./frontend` directory with content:
+### Frontend Environment Variables
 
-```
+Tạo file `.env` trong thư mục `./frontend`:
+
+```env
+# API Base URL
 VITE_API_BASE_URL=http://localhost:5000
 ```
 
-## Running the Application
+---
 
-1. Start the backend server:
+## Chạy Ứng Dụng
 
-```
+### Chế Độ Development
+
+**Terminal 1 - Backend:**
+
+```bash
 npm start
+# Server chạy trên http://localhost:5000
 ```
 
-2. In a new terminal, start the frontend development server:
+**Terminal 2 - Frontend:**
 
-```
+```bash
 cd frontend
 npm run dev
+# Frontend chạy trên http://localhost:5173
 ```
 
-3. Open your browser and navigate to `http://localhost:5173` to view the application.
+**Terminal 3 - Redis (nếu dùng Docker):**
 
-## API Endpoints
+```bash
+docker start redis-weather
+```
 
-- GET `/api/weather/:city` - Get current weather for a city
-- GET `/api/summary/:city` - Get daily summary for a city
-- GET `/api/summaries/:city` - Get all summaries for a city
-- POST `/api/setAlert` - Set a new weather alert
+### Thiết Lập Lần Đầu
 
-## Design Choices
+1. **Tạo Admin User:**
 
-1. **Microservice Architecture**: The application is divided into backend and frontend services, allowing for independent scaling and maintenance.
+```bash
+node backend/scripts/setAdmin.js your_email@example.com
+```
 
-2. **RESTful API**: The backend exposes a RESTful API, making it easy to integrate with various frontend frameworks or mobile applications in the future.
+2. **Sửa Database Indexes (nếu cần):**
 
-3. **Cache-Aside Pattern with Redis**: Implements industry-standard caching strategy with Redis as L1 cache and MongoDB as L2 fallback, providing:
+```bash
+node backend/scripts/fixCityIndexes.js
+node backend/scripts/fixDailySummaryIndexes.js
+```
 
-   - ⚡ 10-50x faster response times (< 1ms vs 10-50ms)
-   - 💰 95% reduction in API calls to OpenWeatherMap
-   - 🔄 Multi-level cache for high availability
-   - 📊 Graceful degradation when Redis is unavailable
+3. **Test Hệ Thống:**
 
-4. **Cron Jobs**: We use node-cron to schedule periodic weather data fetching, ensuring our database is always up-to-date without overwhelming the OpenWeatherMap API.
+```bash
+# Test Redis cache
+node test-calculate-summary.js
 
-5. **MongoDB**: Chosen for its flexibility with document-based storage, which is ideal for storing varying weather data structures.
-
-6. **React Hooks**: The frontend extensively uses React Hooks for state management and side effects, promoting cleaner and more maintainable code.
-
-7. **Error Handling**: Comprehensive error handling is implemented both in the backend and frontend to provide informative feedback to users.
-
-8. **Circuit Breaker Pattern**: Implements resilience patterns for external API calls with graceful degradation.
-
-9. **Email Notifications**: Nodemailer is used to send email alerts when user-defined weather thresholds are breached.
-
-## UI
-
-![dashboard](weather_dashboard.png)
-
-## Dependencies
-
-### Backend Dependencies
-
-- express: Web application framework
-- mongoose: MongoDB object modeling tool
-- ioredis: High-performance Redis client for caching
-- node-cron: Task scheduler in Node.js
-- axios: Promise based HTTP client
-- axios-retry: Retry logic for axios
-- opossum: Circuit breaker implementation
-- nodemailer: Send emails from Node.js
-- dotenv: Loads environment variables from .env file
-- cors: Enable CORS with various options
-
-### Frontend Dependencies
-
-- react: JavaScript library for building user interfaces
-- react-dom: React package for working with the DOM
-- axios: Promise based HTTP client
-- chart.js: JavaScript charting library
-- react-chartjs-2: React wrapper for Chart.js
+# Kiểm tra health
+curl http://localhost:5000/api/health
+```
