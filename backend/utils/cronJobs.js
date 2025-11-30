@@ -45,13 +45,43 @@ const setupCronJobs = () => {
         (result) => result.status === "rejected"
       ).length;
 
-      // Only log if there are failures
+      // Retry failed cities once
       if (failedCount > 0) {
         const failedCities = results
           .map((result, index) => result.status === "rejected" ? uniqueCities[index] : null)
           .filter(Boolean);
-        console.error(`Weather fetch failed for: ${failedCities.join(", ")}`);
+
+        console.warn(`Weather fetch failed for ${failedCount} cities. Retrying: ${failedCities.join(", ")}`);
+
+        // Wait 2 seconds before retrying
+        await new Promise(resolve => setTimeout(resolve, 2000));
+
+        // Retry failed cities
+        const retryResults = await Promise.allSettled(
+          failedCities.map((cityName) =>
+            weatherService.calculateDailySummary(cityName, null)
+          )
+        );
+
+        const retrySuccessCount = retryResults.filter(r => r.status === "fulfilled").length;
+        const retryFailCount = retryResults.filter(r => r.status === "rejected").length;
+
+        if (retryFailCount > 0) {
+          const stillFailed = retryResults
+            .map((result, index) => result.status === "rejected" ? failedCities[index] : null)
+            .filter(Boolean);
+          console.error(`Weather fetch still failed after retry for: ${stillFailed.join(", ")}`);
+        }
+
+        if (retrySuccessCount > 0) {
+          console.log(`Successfully retried ${retrySuccessCount} cities`);
+        }
+
+        console.log(`Final: ${successfulCount + retrySuccessCount}/${uniqueCities.length} cities updated`);
+      } else {
+        console.log(`Successfully updated ${successfulCount}/${uniqueCities.length} cities`);
       }
+
       console.timeEnd("Weather fetch");
     } catch (error) {
       console.error("Cron job error:", error.message);

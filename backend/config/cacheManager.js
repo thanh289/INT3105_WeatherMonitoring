@@ -48,6 +48,7 @@ async function getFromCache(key) {
       const cachedData = await redis.get(cacheKey);
       if (cachedData) {
         cacheMetrics.incrementHit();
+        console.log(`Cache HIT: ${key}`);
         const parsed = JSON.parse(cachedData);
         if (parsed && typeof parsed === "object") {
           parsed._from_redis_cache = true;
@@ -55,12 +56,13 @@ async function getFromCache(key) {
         return parsed;
       }
     } catch (redisErr) {
-      console.warn(`⚠️ Redis read error for ${key}:`, redisErr.message);
+      console.warn(`Redis read error for ${key}:`, redisErr.message);
     }
   }
 
   // Cache miss
   cacheMetrics.incrementMiss();
+  console.log(`Cache MISS: ${key}`);
   return null;
 }
 
@@ -81,7 +83,7 @@ async function writeToCache(key, data, customTTL = null) {
     try {
       await redis.setex(cacheKey, ttl, JSON.stringify(data));
     } catch (redisErr) {
-      console.warn(`⚠️ Redis write error for ${key}:`, redisErr.message);
+      console.warn(`Redis write error for ${key}:`, redisErr.message);
     }
   }
 }
@@ -100,7 +102,7 @@ async function invalidateCache(key) {
     try {
       await redis.del(cacheKey);
     } catch (redisErr) {
-      console.warn(`⚠️ Redis delete error for ${key}:`, redisErr.message);
+      console.warn(`Redis delete error for ${key}:`, redisErr.message);
     }
   }
 }
@@ -129,7 +131,7 @@ async function getCachedOrFetch(key, fetchFunction) {
 
   // Step 3: Write to cache (don't wait - fire and forget)
   writeToCache(key, data).catch((err) => {
-    console.warn(`⚠️ Background cache write failed for ${key}:`, err.message);
+    console.warn(`Background cache write failed for ${key}:`, err.message);
   });
 
   return data;

@@ -14,11 +14,11 @@ const initRedis = () => {
       maxRetriesPerRequest: 3,
       retryStrategy: (times) => {
         if (times > 3) {
-          console.error("❌ Redis: Max retries reached, giving up");
+          console.error("Redis: Max retries reached, giving up");
           return null; // Stop retrying
         }
         const delay = Math.min(times * 200, 2000);
-        console.log(`🔄 Redis: Retry attempt ${times}, waiting ${delay}ms`);
+        console.log(`Redis: Retry attempt ${times}, waiting ${delay}ms`);
         return delay;
       },
       reconnectOnError: (err) => {
@@ -28,25 +28,25 @@ const initRedis = () => {
     });
 
     redisClient.on("connect", () => {
-      console.log("✅ Redis: Connected successfully");
+      console.log("Redis: Connected successfully");
     });
 
     redisClient.on("ready", () => {
-      console.log("✅ Redis: Ready to accept commands");
+      console.log("Redis: Ready to accept commands");
     });
 
     redisClient.on("error", (err) => {
-      console.error("❌ Redis Error:", err.message);
+      console.error("Redis Error:", err.message);
       // Don't crash the app if Redis fails
     });
 
     redisClient.on("close", () => {
-      console.log("⚠️ Redis: Connection closed");
+      console.log("Redis: Connection closed");
     });
 
     return redisClient;
   } catch (error) {
-    console.error("❌ Redis: Failed to initialize:", error.message);
+    console.error("Redis: Failed to initialize:", error.message);
     return null;
   }
 };
@@ -57,7 +57,7 @@ const initRedis = () => {
  */
 const getRedisClient = () => {
   if (!redisClient) {
-    console.warn("⚠️ Redis client not initialized");
+    console.warn("Redis client not initialized");
   }
   return redisClient;
 };
@@ -68,7 +68,7 @@ const getRedisClient = () => {
 const closeRedis = async () => {
   if (redisClient) {
     await redisClient.quit();
-    console.log("✅ Redis: Connection closed gracefully");
+    console.log("Redis: Connection closed gracefully");
   }
 };
 

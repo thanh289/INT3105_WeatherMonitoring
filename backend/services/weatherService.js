@@ -18,15 +18,6 @@ const weatherCircuitBreaker = createCircuitBreaker(fetchWeatherDataCore, {
   errorThresholdPercentage: 70,
 });
 
-const emailCircuitBreaker = createCircuitBreaker(sendEmailCore, {
-  timeout: 10000,
-  errorThresholdPercentage: 60,
-  resetTimeout: 60000,
-  rollingCountTimeout: 120000,
-  volumeThreshold: 5,
-  name: "EmailService",
-});
-
 const weatherAPICircuitBreaker = createCircuitBreaker(fetchWeatherAPICore, {
   name: "WeatherAPIService",
   timeout: 15000,
@@ -68,6 +59,52 @@ async function fetchWeatherDataCore(city) {
 exports.fetchWeatherDataCore = fetchWeatherDataCore;
 
 /**
+ * @description Core function to fetch weather data from WeatherAPI.com (fallback)
+ */
+async function fetchWeatherAPICore(city) {
+  if (!WEATHERAPI_KEY) {
+    throw new Error("WEATHERAPI_KEY not configured");
+  }
+
+  try {
+    const response = await retryAxios.get(
+      `https://api.weatherapi.com/v1/current.json?key=${WEATHERAPI_KEY}&q=${city}`
+    );
+
+    const data = response.data;
+    return {
+      coord: { lon: data.location.lon, lat: data.location.lat },
+      weather: [{ main: data.current.condition.text, description: data.current.condition.text }],
+      main: {
+        temp: data.current.temp_c,
+        feels_like: data.current.feelslike_c,
+        temp_min: data.current.temp_c,
+        temp_max: data.current.temp_c,
+        pressure: data.current.pressure_mb,
+        humidity: data.current.humidity,
+      },
+      wind: { speed: data.current.wind_kph / 3.6 },
+      clouds: { all: data.current.cloud },
+      dt: data.location.localtime_epoch,
+      sys: { country: data.location.country },
+      name: data.location.name,
+      _source: "WeatherAPI.com"
+    };
+  } catch (error) {
+    if (error.response) {
+      const status = error.response.status;
+      if (status === 404 || status === 400) {
+        return { error: "CITY_NOT_FOUND", city, status };
+      } else if (status === 401 || status === 403) {
+        return { error: "INVALID_API_KEY", status };
+      }
+    }
+    throw error;
+  }
+}
+exports.fetchWeatherAPICore = fetchWeatherAPICore;
+
+/**
  * @description Fetch weather data with cache-aside pattern (delegated to cacheManager)
  *
  * Flow:
@@ -81,34 +118,58 @@ exports.fetchWeatherData = async (city) => {
 
   try {
     const data = await cacheManager.getCachedOrFetch(keyCity, async () => {
-      const apiData = await weatherCircuitBreaker.fire(city);
+      try {
+        const apiData = await weatherCircuitBreaker.fire(city);
 
-      if (apiData?.error === "CITY_NOT_FOUND") {
-        throw new Error(`City "${city}" not found in OpenWeatherMap`);
-      }
-      if (apiData?.error === "INVALID_API_KEY") {
-        throw new Error("Invalid API key");
-      }
+        if (apiData?.error === "CITY_NOT_FOUND") {
+          throw new Error(`City "${city}" not found in OpenWeatherMap`);
+        }
+        if (apiData?.error === "INVALID_API_KEY") {
+          throw new Error("Invalid API key");
+        }
 
-      return apiData;
+        return apiData;
+      } catch (primaryError) {
+        if (primaryError.message && primaryError.message.includes("Breaker is open")) {
+          console.warn(`OpenWeatherMap circuit open, trying WeatherAPI.com fallback...`);
+
+          try {
+            const fallbackData = await weatherAPICircuitBreaker.fire(city);
+
+            if (fallbackData?.error === "CITY_NOT_FOUND") {
+              throw new Error(`City "${city}" not found in fallback API`);
+            }
+            if (fallbackData?.error === "INVALID_API_KEY") {
+              throw new Error("Fallback API key invalid");
+            }
+
+            console.log(`✅ Using WeatherAPI.com fallback for ${city}`);
+            return fallbackData;
+          } catch (fallbackError) {
+            console.error(`Fallback API also failed: ${fallbackError.message}`);
+            throw primaryError;
+          }
+        }
+        throw primaryError;
+      }
     });
 
     return data;
   } catch (error) {
     if (error.message && error.message.includes("Breaker is open")) {
       console.warn(
-        `Circuit Breaker OPEN for ${keyCity}, trying cache fallback...`
+        `All APIs down for ${keyCity}, trying cache fallback...`
       );
 
       const cachedData = await cacheManager.getFromCache(keyCity);
       if (cachedData) {
         cachedData._circuit_breaker_fallback = true;
-        console.log(`[CB Fallback] Cache: ${keyCity}`);
+        console.log(`✅ [CB Fallback] Cache: ${keyCity}`);
         return cachedData;
       }
 
-      console.error(`No cache available for ${keyCity} during CB open`);
-      throw new Error("Service Unavailable (Circuit Open, No Cache Available)");
+      console.error(`❌ No cache available for ${keyCity} during CB open`);
+      throw new Error("Service Unavailable (All APIs Down, No Cache Available)");
     }
 
     throw error;
@@ -128,14 +189,15 @@ exports.getCacheStats = () => {
 };
 
 /**
- * @description Core function to send email
- * will be wrapped by circuit breaker
+ * @description Send email directly without circuit breaker
+ * Email alerts are low-volume background tasks that don't need circuit breaker protection
  */
-async function sendEmailCore(mailOptions) {
+async function sendEmail(mailOptions) {
   console.log(`Sending email to: ${mailOptions.to}`);
 
   if (!mailID || mailID === "") {
-    throw new Error("EMAIL_NOT_CONFIGURED");
+    console.warn("Email not configured - skipping alert");
+    return { response: "Email disabled" };
   }
 
   try {
@@ -144,26 +206,8 @@ async function sendEmailCore(mailOptions) {
     return info;
   } catch (error) {
     console.error(`Failed to send email: ${error.message}`);
-    throw error;
-  }
-}
-
-/**
- * @description Send email with circuit breaker protection
- */
-async function sendEmailWithCB(mailOptions) {
-  try {
-    return await emailCircuitBreaker.fire(mailOptions);
-  } catch (error) {
-    if (error.message === "EMAIL_NOT_CONFIGURED") {
-      console.warn("Email not configured");
-      return { response: "Email disabled" };
-    }
-    if (error.message && error.message.includes("Breaker is open")) {
-      console.error(`Circuit is OPEN for Email Service`);
-      return { response: "Email service temporarily unavailable" };
-    }
-    throw error;
+    // Don't throw - just log and continue (email is non-critical)
+    return { response: "Email failed", error: error.message };
   }
 }
 
@@ -198,13 +242,15 @@ exports.checkAlertsAndNotify = async (city, temperature, userId = null) => {
           `,
       };
 
-      try {
-        await sendEmailWithCB(mailOptions);
+      const result = await sendEmail(mailOptions);
 
-        // Delete the alert after successful email delivery
+      // Delete the alert after attempted email delivery (even if failed)
+      // This prevents repeated attempts that could spam users
+      if (result && !result.error) {
         await Alert.findByIdAndDelete(alert._id);
-      } catch (error) {
-        console.log("Error sending email:", error.message);
+        console.log(`Alert deleted for: ${alert.email}`);
+      } else {
+        console.warn(`Email failed but keeping alert for retry: ${alert._id}`);
       }
     }
   } catch (error) {
@@ -383,20 +429,12 @@ exports.getCircuitBreakerStats = () => {
       stats: weatherCircuitBreaker.stats,
     },
     weatherAPI: {
-      state: weatherCircuitBreaker.opened
+      state: weatherAPICircuitBreaker.opened
         ? "OPEN"
-        : weatherCircuitBreaker.halfOpen
+        : weatherAPICircuitBreaker.halfOpen
           ? "HALF_OPEN"
           : "CLOSED",
-      stats: weatherCircuitBreaker.stats,
-    },
-    emailService: {
-      state: emailCircuitBreaker.opened
-        ? "OPEN"
-        : emailCircuitBreaker.halfOpen
-          ? "HALF_OPEN"
-          : "CLOSED",
-      stats: emailCircuitBreaker.stats,
+      stats: weatherAPICircuitBreaker.stats,
     },
   };
 };

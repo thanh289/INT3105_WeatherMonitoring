@@ -6,6 +6,7 @@ import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { useToast } from "@/hooks/use-toast";
 import { City } from "@/types/city";
+import { cache, CacheTTL } from "@/utils/cache";
 
 interface CityManagementProps {
   onCitiesChange?: () => void;
@@ -21,8 +22,18 @@ export default function CityManagement({
   const { toast } = useToast();
 
   const fetchCities = useCallback(async () => {
-    if (!token) return;
+    if (!token || !user) return;
     setIsLoading(true);
+
+    // Check cache first
+    const cacheKey = `cities:all:${user.id}`;
+    const cachedCities = cache.get<City[]>(cacheKey);
+    if (cachedCities) {
+      setCities(cachedCities);
+      setIsLoading(false);
+      return;
+    }
+
     try {
       const response = await fetch(
         `${import.meta.env.VITE_API_BASE_URL}/api/cities`,
@@ -35,6 +46,9 @@ export default function CityManagement({
       if (!response.ok) throw new Error("Failed to fetch cities");
       const data = await response.json();
       setCities(data);
+
+      // Cache the result
+      cache.set(cacheKey, data, CacheTTL.CITIES);
     } catch (error) {
       console.error("Error fetching cities:", error);
       toast({
@@ -45,7 +59,7 @@ export default function CityManagement({
     } finally {
       setIsLoading(false);
     }
-  }, [token, toast]);
+  }, [token, user, toast]);
 
   useEffect(() => {
     fetchCities();
@@ -111,8 +125,17 @@ export default function CityManagement({
       }
 
       const newCity = await response.json();
-      setCities([...cities, newCity]);
+      const updatedCities = [...cities, newCity];
+      setCities(updatedCities);
       setNewCityName("");
+
+      // Invalidate and update cache
+      if (user) {
+        const cacheKey = `cities:all:${user.id}`;
+        cache.set(cacheKey, updatedCities, CacheTTL.CITIES);
+        cache.delete(`cities:active:${user.id}`);
+      }
+
       toast({
         title: "Success",
         description: `City "${newCity.name}" added successfully`,
@@ -146,7 +169,16 @@ export default function CityManagement({
       if (!response.ok) throw new Error("Failed to update city");
 
       const updatedCity = await response.json();
-      setCities(cities.map((c) => (c._id === city._id ? updatedCity : c)));
+      const updatedCities = cities.map((c) => (c._id === city._id ? updatedCity : c));
+      setCities(updatedCities);
+
+      // Invalidate and update cache
+      if (user) {
+        const cacheKey = `cities:all:${user.id}`;
+        cache.set(cacheKey, updatedCities, CacheTTL.CITIES);
+        cache.delete(`cities:active:${user.id}`);
+      }
+
       toast({
         title: "Success",
         description: `City "${city.name}" ${updatedCity.isActive ? "activated" : "deactivated"
@@ -179,7 +211,16 @@ export default function CityManagement({
 
       if (!response.ok) throw new Error("Failed to delete city");
 
-      setCities(cities.filter((c) => c._id !== city._id));
+      const updatedCities = cities.filter((c) => c._id !== city._id);
+      setCities(updatedCities);
+
+      // Invalidate and update cache
+      if (user) {
+        const cacheKey = `cities:all:${user.id}`;
+        cache.set(cacheKey, updatedCities, CacheTTL.CITIES);
+        cache.delete(`cities:active:${user.id}`);
+      }
+
       toast({
         title: "Success",
         description: `City "${city.name}" deleted successfully`,
@@ -219,6 +260,13 @@ export default function CityManagement({
 
       const result = await response.json();
       await fetchCities();
+
+      // Invalidate cache after initialization
+      if (user) {
+        cache.delete(`cities:all:${user.id}`);
+        cache.delete(`cities:active:${user.id}`);
+      }
+
       toast({
         title: "Success",
         description: result.message,
@@ -246,36 +294,50 @@ export default function CityManagement({
       <CardHeader>
         <div className="flex justify-between items-center">
           <CardTitle>City Management</CardTitle>
-          {cities.length === 0 && (
-            <Button
-              onClick={handleInitializeDefault}
-              variant="outline"
-              size="sm"
-            >
-              Initialize Default Cities
-            </Button>
-          )}
+          <div className="text-sm text-gray-500">
+            {cities.length} / {user?.cityQuota || 20} cities
+          </div>
         </div>
       </CardHeader>
       <CardContent>
+        {cities.length === 0 && (
+          <div className="mb-4 p-4 bg-blue-50 rounded-lg border border-blue-200">
+            <p className="text-sm text-blue-800 mb-3">
+              👋 Get started quickly with popular cities or add your own!
+            </p>
+            <Button
+              onClick={handleInitializeDefault}
+              variant="default"
+              size="sm"
+              className="w-full"
+            >
+              Initialize Default Cities (9 cities)
+            </Button>
+          </div>
+        )}
+
         <form onSubmit={handleAddCity} className="flex gap-2 mb-4">
           <Input
             type="text"
-            placeholder="Enter city name"
+            placeholder="Enter city name (e.g., Paris, Tokyo)"
             value={newCityName}
             onChange={(e) => setNewCityName(e.target.value)}
             className="flex-1"
           />
-          <Button type="submit" size="icon">
+          <Button
+            type="submit"
+            size="icon"
+            disabled={cities.length >= (user?.cityQuota || 20)}
+            title={cities.length >= (user?.cityQuota || 20) ? "City quota reached" : "Add city"}
+          >
             <Plus className="h-4 w-4" />
           </Button>
         </form>
 
         <div className="space-y-2">
           {cities.length === 0 ? (
-            <p className="text-center text-gray-500 py-4">
-              No cities added yet. Add your first city or initialize default
-              cities.
+            <p className="text-center text-gray-400 py-6 text-sm">
+              No cities yet. Start by adding a city above ☝️
             </p>
           ) : (
             cities.map((city) => (
@@ -314,14 +376,13 @@ export default function CityManagement({
           )}
         </div>
 
-        <div className="mt-4 text-sm text-gray-600">
-          <p>
+        <div className="mt-4 p-3 bg-gray-50 rounded-lg text-sm text-gray-600">
+          <p className="font-medium mb-1">
             <strong>Active cities:</strong>{" "}
             {cities.filter((c) => c.isActive).length} / {cities.length}
           </p>
-          <p className="mt-1 text-xs">
-            Only active cities will be monitored for weather updates every 5
-            minutes.
+          <p className="text-xs text-gray-500">
+            💡 Only active cities are monitored and appear in the sidebar. Toggle the power button to activate/deactivate cities.
           </p>
         </div>
       </CardContent>

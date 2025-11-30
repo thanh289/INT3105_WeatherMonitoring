@@ -24,12 +24,12 @@ const generalLimiter = rateLimit({
 
 const alertLimiter = rateLimit({
   windowMs: 60 * 60 * 1000,
-  max: 10,
+  max: 20,
   standardHeaders: true,
   legacyHeaders: true,
   handler: (req, res) => {
     res.status(429).json({
-      error: 'Too many requests from this IP, please try again later.',
+      error: 'Too many alert requests. Please try again later.',
       retryAfter: '1 hour'
     });
   }
@@ -37,7 +37,7 @@ const alertLimiter = rateLimit({
 
 const guestWeatherLimiter = rateLimit({
   windowMs: 10 * 60 * 1000,
-  max: 20,
+  max: 100,
   standardHeaders: true,
   legacyHeaders: true,
   skip: (req) => {

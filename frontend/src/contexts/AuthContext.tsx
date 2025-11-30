@@ -6,6 +6,7 @@ import {
   ReactNode,
 } from "react";
 import { User, AuthContextType, LoginResponse } from "@/types/auth";
+import { cache, CacheTTL } from "@/utils/cache";
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
@@ -23,27 +24,32 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
       const guestMode = localStorage.getItem("guestMode");
 
       if (storedToken && storedUser) {
+        const userData = JSON.parse(storedUser);
         setToken(storedToken);
-        setUser(JSON.parse(storedUser));
+        setUser(userData);
 
-        // Verify token and refresh user data with retry logic
-        try {
-          await fetchProfile(storedToken);
-        } catch (error) {
-          // Only clear auth on actual auth errors (401), not on temporary issues
-          if (error instanceof Error && error.message.includes('401')) {
-            console.log('Token invalid, clearing auth');
-            setToken(null);
-            setUser(null);
-            localStorage.removeItem("token");
-            localStorage.removeItem("user");
-            setIsGuestMode(true);
-            localStorage.setItem("guestMode", "true");
-          } else {
-            // For network/rate limit errors, keep the token and let user continue
-            console.warn('Could not verify token, but keeping session:', error);
-          }
+        // Check cache first, then use localStorage
+        const cachedProfile = cache.get<User>(`profile:${userData.id}`);
+        if (cachedProfile) {
+          setUser(cachedProfile);
         }
+
+        // OPTIMIZATION: Skip profile fetch on mount to reduce API calls
+        // User data is already in localStorage - only verify token on login
+        // If token is invalid, it will fail on first API call and trigger re-login
+
+        // Optional: Uncomment below to verify token in background (non-blocking)
+        // fetchProfile(storedToken).catch(error => {
+        //   if (error instanceof Error && error.message.includes('401')) {
+        //     console.log('Token invalid, clearing auth');
+        //     setToken(null);
+        //     setUser(null);
+        //     localStorage.removeItem("token");
+        //     localStorage.removeItem("user");
+        //     setIsGuestMode(true);
+        //     localStorage.setItem("guestMode", "true");
+        //   }
+        // });
       } else if (guestMode === "true") {
         setIsGuestMode(true);
       } else {
@@ -56,6 +62,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     loadAuth();
   }, []);
 
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
   const fetchProfile = async (authToken: string, retryCount = 0) => {
     try {
       const response = await fetch(
@@ -83,6 +90,9 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
       const data = await response.json();
       setUser(data.user);
       localStorage.setItem("user", JSON.stringify(data.user));
+
+      // Cache user profile data
+      cache.set(`profile:${data.user.id}`, data.user, CacheTTL.PROFILE);
     } catch (error) {
       // Only clear token on auth errors, not on temporary network issues
       if (error instanceof Error && error.message.includes('401')) {
@@ -116,6 +126,9 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     setUser(data.user);
     localStorage.setItem("token", data.token);
     localStorage.setItem("user", JSON.stringify(data.user));
+
+    // Cache user profile data
+    cache.set(`profile:${data.user.id}`, data.user, CacheTTL.PROFILE);
   };
 
   const register = async (email: string, password: string, name?: string) => {
@@ -138,6 +151,9 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     const data: LoginResponse = await response.json();
     setToken(data.token);
     setUser(data.user);
+
+    // Cache user profile data
+    cache.set(`profile:${data.user.id}`, data.user, CacheTTL.PROFILE);
     setIsGuestMode(false);
     localStorage.setItem("token", data.token);
     localStorage.setItem("user", JSON.stringify(data.user));
@@ -151,6 +167,16 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     localStorage.removeItem("token");
     localStorage.removeItem("user");
     localStorage.setItem("guestMode", "true");
+
+    // Clear user-specific cache on logout
+    const keys = Object.keys(localStorage);
+    keys.forEach(key => {
+      if (key.startsWith("weather_cache_cities:active:") ||
+        key.startsWith("weather_cache_weather:") ||
+        key.startsWith("weather_cache_summary:")) {
+        localStorage.removeItem(key);
+      }
+    });
   };
 
   const continueAsGuest = () => {

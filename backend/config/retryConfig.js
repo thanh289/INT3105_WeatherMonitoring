@@ -3,12 +3,12 @@ const axiosRetry = require('axios-retry');
 
 
 const retryAxios = axios.create({
-    timeout: 10000, // 10 second timeout per request
+    timeout: 15000,
 });
 
 
 axiosRetry.default(retryAxios, {
-    retries: 2, // Total of 3 attempts (reduced from 4 to avoid excessive wait)
+    retries: 2, // Total of 3 attempts
 
     retryDelay: (retryCount, error) => {
         // Use full jitter strategy for better retry

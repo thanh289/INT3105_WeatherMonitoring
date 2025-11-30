@@ -24,10 +24,10 @@ async function testNormalOperation() {
         console.log(`Condition: ${data.weather[0].main}`);
 
         const stats = weatherService.getCircuitBreakerStats();
-        console.log(`CB State: ${stats.weatherAPI.state}`);
-        console.log(`Success Rate: ${stats.weatherAPI.stats.successRate}`);
+        console.log(`CB State: ${stats.openWeatherMap.state}`);
+        console.log(`Success Rate: ${stats.openWeatherMap.stats.successRate}`);
 
-        return stats.weatherAPI.state === 'CLOSED';
+        return stats.openWeatherMap.state === 'CLOSED';
     } catch (error) {
         console.error('FAILED:', error.message);
         return false;
@@ -52,9 +52,8 @@ async function testInvalidCity() {
             if (error.message.includes('not found')) {
                 console.log('SUCCESS: Correctly rejected');
 
-                // Check stats: Failures should not increase (filter 404)
                 const stats = weatherService.getCircuitBreakerStats();
-                console.log(`CB State: ${stats.weatherAPI.state} (Should be CLOSED)`);
+                console.log(`CB State: ${stats.openWeatherMap.state} (Should be CLOSED)`);
 
                 return true;
             }
@@ -98,7 +97,7 @@ async function testCircuitOpens() {
 
                 const stats = weatherService.getCircuitBreakerStats();
 
-                if (stats.weatherAPI.state === 'OPEN') {
+                if (stats.openWeatherMap.state === 'OPEN') {
                     console.log('\n>>> CIRCUIT BREAKER OPENED SUCCESS! <<<');
                     console.log(`Opened after ${failures} failures`);
                     testPassed = true;

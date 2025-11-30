@@ -1,7 +1,7 @@
 const CircuitBreaker = require("opossum");
 
 const defaultOptions = {
-  timeout: 10000,
+  timeout: 15000,
   errorThresholdPercentage: 50,
   resetTimeout: 30000,
   rollingCountTimeout: 60000,
