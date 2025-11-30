@@ -40,8 +40,9 @@ exports.getDailySummary = async (req, res) => {
     const normalizedCity = normalizeCityName(req.params.city);
     const today = getVietnamDate();
 
-    // Cache key includes date to auto-refresh daily
-    const cacheKey = `summary:${normalizedCity}:${today}`;
+    // Use canonical key for cache to avoid duplicates caused by different spellings
+    const { canonicalCityKey } = require("../utils/utils");
+    const cacheKey = `summary:${canonicalCityKey(normalizedCity)}:${today}`;
 
     const summary = await cacheManager.getCachedOrFetch(cacheKey, async () => {
       return await DailySummary.findOne({
@@ -67,7 +68,8 @@ exports.getDailySummary = async (req, res) => {
 exports.getSummaries = async (req, res) => {
   try {
     const normalizedCity = normalizeCityName(req.params.city);
-    const cacheKey = `summaries:${normalizedCity}`;
+    const { canonicalCityKey } = require("../utils/utils");
+    const cacheKey = `summaries:${canonicalCityKey(normalizedCity)}`;
 
     const summaries = await cacheManager.getCachedOrFetch(
       cacheKey,

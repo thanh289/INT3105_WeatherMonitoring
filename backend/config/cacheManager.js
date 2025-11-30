@@ -9,7 +9,7 @@ const { getRedisClient } = require("./redis");
 const cacheMetrics = require("../utils/cacheMetrics");
 
 // Default TTL configurations (in seconds)
-const DEFAULT_TTL = parseInt(process.env.CACHE_TTL_SECONDS || "300", 10); // 5 minutes
+const DEFAULT_TTL = parseInt(process.env.CACHE_TTL_SECONDS || "600", 10); // 10 minutes default
 
 const TTL_CONFIG = {
   weather: DEFAULT_TTL, // 5 minutes - weather data changes frequently
