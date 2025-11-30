@@ -76,17 +76,6 @@ Hệ thống giám sát thời tiết cung cấp:
 - **Monitoring**: Health check endpoints
 - **Performance**: Redis metrics, Cache hit rate tracking
 
----
-
-### Chiến Lược Cache
-
-- **Weather Data**: 5 phút TTL (dùng chung cho tất cả users)
-- **Daily Summary**: 10 phút TTL (dùng chung)
-- **Historical Data**: 30 phút TTL (dùng chung)
-- **User Cities**: 60 phút TTL (riêng từng user)
-
----
-
 ## Yêu Cầu Hệ Thống
 
 Trước khi bắt đầu, đảm bảo bạn đã cài đặt:
@@ -336,5 +325,3 @@ node test-calculate-summary.js
 # Kiểm tra health
 curl http://localhost:5000/api/health
 ```
-
----
