@@ -17,6 +17,7 @@ export interface AuthContextType {
   register: (email: string, password: string, name?: string) => Promise<void>;
   logout: () => void;
   continueAsGuest: () => void;
+  refreshUser: () => Promise<void>;
   isAuthenticated: boolean;
   isGuest: boolean;
   isLoading: boolean;

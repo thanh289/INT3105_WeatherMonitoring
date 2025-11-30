@@ -2,7 +2,7 @@ const express = require("express");
 const cors = require("cors");
 const compression = require("compression");
 require("dotenv").config();
-const { generalLimiter, alertLimiter } = require("./config/rateLimiter");
+const { generalLimiter, authenticatedLimiter, alertLimiter } = require("./config/rateLimiter");
 const { optionalAuth } = require("./middleware/auth");
 
 const connectDB = require("./config/database");
@@ -48,15 +48,16 @@ app.use(express.json());
 connectDB();
 setupCronJobs();
 
-// Ensure optionalAuth runs for API routes before any general rate limiting
+// Ensure optionalAuth runs for API routes before any rate limiting
 app.use("/api", optionalAuth);
 
 // Apply alert-specific limiter to the alert endpoint
 app.use("/api/setAlert", alertLimiter);
 
-// Apply general limiter to all other API endpoints (health is skipped inside the limiter
-// and authenticated requests are skipped by the limiter's `skip` rule)
-app.use("/api", generalLimiter);
+// Apply rate limiters: both guest and authenticated limiters are applied
+// Each limiter skips requests that don't match its criteria
+app.use("/api", generalLimiter);        // For guest users (100 req/15min)
+app.use("/api", authenticatedLimiter);  // For authenticated users (500 req/15min)
 
 app.use("/api/auth", authRoutes);
 app.use("/api", weatherRoutes);

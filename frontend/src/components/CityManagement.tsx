@@ -85,8 +85,7 @@ export default function CityManagement({
           const waitTime = retryAfter ? `${retryAfter} seconds` : 'a few minutes';
           throw new Error(`Too many requests. Please wait ${waitTime} before adding more cities.`);
         }
-        const error = await validateResponse.json();
-        throw new Error(error.error || "City not found in OpenWeatherMap API");
+        throw new Error("City not found");
       }
 
       const validationResult = await validateResponse.json();
@@ -320,8 +319,7 @@ export default function CityManagement({
             {cities.filter((c) => c.isActive).length} / {cities.length}
           </p>
           <p className="mt-1 text-xs">
-            Only active cities will be monitored for weather updates every 5
-            minutes.
+            Only active cities will be monitored for weather updates every 15 minutes.
           </p>
         </div>
       </CardContent>

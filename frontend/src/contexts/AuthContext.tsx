@@ -161,6 +161,16 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     localStorage.setItem("guestMode", "true");
   };
 
+  const refreshUser = async () => {
+    if (token) {
+      try {
+        await fetchProfile(token);
+      } catch (error) {
+        console.error("Failed to refresh user:", error);
+      }
+    }
+  };
+
   const value: AuthContextType = {
     user,
     token,
@@ -168,6 +178,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     register,
     logout,
     continueAsGuest,
+    refreshUser,
     isAuthenticated: !!token && !!user,
     isGuest: isGuestMode,
     isLoading,

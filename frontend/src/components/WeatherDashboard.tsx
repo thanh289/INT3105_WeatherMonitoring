@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect } from "react";
 import { Search, X, Settings, LogOut, User, Lock } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
 import { Button } from "@/components/ui/button";
@@ -15,13 +15,15 @@ import AlertForm from "./AlertForm";
 import HealthCheck from "./HealthCheck";
 import CityManagement from "./CityManagement";
 import AuthPage from "./AuthPage";
+import { useToast } from "@/hooks/use-toast";
 
 import moment from "moment";
 import { City } from "@/types/city";
 import { WeatherData } from "@/types/weather";
 
 export default function WeatherDashboard() {
-  const { user, token, logout, isAuthenticated, isGuest } = useAuth();
+  const { user, token, logout, isAuthenticated, isGuest, refreshUser } = useAuth();
+  const { toast } = useToast();
   const [city, setCity] = useState("Hanoi");
   const [tmp, setTmp] = useState("");
   const [isCelsius, setIsCelsius] = useState(true);
@@ -30,14 +32,14 @@ export default function WeatherDashboard() {
   const [otherCitiesData, setOtherCitiesData] = useState<WeatherData[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false); // For city switching
+  const [isSidebarLoading, setIsSidebarLoading] = useState(false); // For sidebar loading
   const [error, setError] = useState("");
+  const [rateLimitError, setRateLimitError] = useState(""); // For rate limit display
   const [isPopoverOpen, setIsPopoverOpen] = useState(false);
   const [showHealth, setShowHealth] = useState(false);
   const [isCityManagementOpen, setIsCityManagementOpen] = useState(false);
   const [cities, setCities] = useState<City[]>([]);
   const [showLoginPrompt, setShowLoginPrompt] = useState(false);
-  const abortControllerRef = useRef<AbortController | null>(null);
-  const debounceTimerRef = useRef<NodeJS.Timeout | null>(null);
 
   useEffect(() => {
     if (isAuthenticated && token) {
@@ -53,22 +55,11 @@ export default function WeatherDashboard() {
   useEffect(() => {
     // Wait until cities are loaded
     if (cities.length > 0) {
-      // Clear previous debounce timer
-      if (debounceTimerRef.current) {
-        clearTimeout(debounceTimerRef.current);
-      }
-
-      // Debounce fetch to avoid spam
-      debounceTimerRef.current = setTimeout(() => {
-        const isFirstLoad = weatherData === undefined;
-        fetchWeatherData(city, isFirstLoad);
-      }, 300); // Wait 300ms after last city change
-
-      return () => {
-        if (debounceTimerRef.current) {
-          clearTimeout(debounceTimerRef.current);
-        }
-      };
+      const isFirstLoad = weatherData === undefined;
+      fetchWeatherData(city, isFirstLoad);
+    } else if (cities.length === 0 && weatherData) {
+      // Clear sidebar when all cities are deleted
+      setOtherCitiesData([]);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [city, cities]);
@@ -76,10 +67,8 @@ export default function WeatherDashboard() {
   // Fetch other cities data only when cities list changes, not on every city switch
   useEffect(() => {
     if (cities.length > 0) {
-      // Delay initial fetch by 1 second to let main weather data load first
-      const initialFetchTimeout = setTimeout(() => {
-        fetchOtherCitiesData();
-      }, 1000);
+      // Fetch immediately when cities change (no delay)
+      fetchOtherCitiesData();
 
       // Auto-refresh sidebar every 5 minutes (increased from 2 minutes)
       const intervalId = setInterval(() => {
@@ -87,7 +76,6 @@ export default function WeatherDashboard() {
       }, 5 * 60 * 1000); // 5 minutes
 
       return () => {
-        clearTimeout(initialFetchTimeout);
         clearInterval(intervalId);
       };
     }
@@ -119,14 +107,6 @@ export default function WeatherDashboard() {
   };
 
   const fetchWeatherData = async (city: string, isInitialLoad = false) => {
-    // Cancel previous request if exists
-    if (abortControllerRef.current) {
-      abortControllerRef.current.abort();
-    }
-
-    // Create new AbortController for this request
-    abortControllerRef.current = new AbortController();
-
     // Only show full-screen loading on initial load
     if (isInitialLoad) {
       setIsLoading(true);
@@ -141,40 +121,54 @@ export default function WeatherDashboard() {
       }
       const response = await fetch(
         `${import.meta.env.VITE_API_BASE_URL}/api/weather/${city}`,
-        { headers, signal: abortControllerRef.current.signal }
+        { headers }
       );
 
       if (!response.ok) {
         if (response.status === 404) {
-          throw new Error(
-            "City not found. Please check the city name and try again."
-          );
+          // Show toast notification instead of setting error state
+          toast({
+            title: "City not found",
+            description: `"${city}" not found. Please check the city name and try again.`,
+            variant: "destructive",
+          });
+          // Don't update weatherData, keep showing previous city
+          return;
         }
         if (response.status === 429) {
           const retryAfter = response.headers.get('Retry-After');
           const waitTime = retryAfter ? `${retryAfter} seconds` : 'a few minutes';
-          throw new Error(`Too many requests. Please wait ${waitTime} before trying again.`);
+          setRateLimitError(`Rate limit reached. Please wait ${waitTime} before trying again.`);
+          return;
         }
         if (response.status === 503) {
-          throw new Error('Service temporarily unavailable. The system may be experiencing high load.');
+          toast({
+            title: "Service unavailable",
+            description: 'The system may be experiencing high load. Please try again later.',
+            variant: "destructive",
+          });
+          return;
         }
-        throw new Error("Failed to fetch weather data");
+        toast({
+          title: "Error",
+          description: "Failed to fetch weather data. Please try again.",
+          variant: "destructive",
+        });
+        return;
       }
       const data = await response.json();
       setWeatherData(data);
 
+      // Always fetch daily summary to update it
       fetchDailySummary(city);
       // Don't fetch other cities here - it's already fetched once on cities change
     } catch (error) {
-      // Don't show error if request was cancelled
-      if (error instanceof Error && error.name === 'AbortError') {
-        return;
-      }
-      if (error instanceof Error) {
-        setError(error.message);
-      } else {
-        setError("Failed to fetch weather data. Please try again.");
-      }
+      // Show toast for network errors
+      toast({
+        title: "Connection error",
+        description: error instanceof Error ? error.message : "Failed to connect to server. Please try again.",
+        variant: "destructive",
+      });
       console.error("Error fetching weather data:", error);
     } finally {
       if (isInitialLoad) {
@@ -215,9 +209,23 @@ export default function WeatherDashboard() {
         `${import.meta.env.VITE_API_BASE_URL}/api/cities/active`,
         { headers }
       );
+
+      if (response.status === 429) {
+        const retryAfter = response.headers.get('Retry-After');
+        const waitTime = retryAfter ? `${retryAfter} seconds` : '15 minutes';
+        setRateLimitError(`Rate limit reached. Too many requests. Please wait ${waitTime} before reloading.`);
+        setIsLoading(false);
+        return;
+      }
+
       if (!response.ok) throw new Error("Failed to fetch cities");
       const data = await response.json();
       setCities(data);
+
+      // Refresh user info to update cityCount
+      if (isAuthenticated) {
+        await refreshUser();
+      }
 
       // Stop initial loading - weather fetch will manage its own loading state
       // This ensures we don't get stuck on loading screen
@@ -230,10 +238,15 @@ export default function WeatherDashboard() {
   };
 
   const fetchOtherCitiesData = async () => {
+    setIsSidebarLoading(true);
+    let rateLimitDetected = false;
+    let retryAfterTime = '';
+
     try {
       const activeCityNames = cities.map((c) => c.name);
       if (activeCityNames.length === 0) {
         setOtherCitiesData([]);
+        setIsSidebarLoading(false);
         return;
       }
       const headers: HeadersInit = {};
@@ -241,10 +254,10 @@ export default function WeatherDashboard() {
         headers["Authorization"] = `Bearer ${token}`;
       }
 
-      // Throttle requests to avoid overwhelming server - 2 at a time with 400ms delay
-      // This significantly reduces spike traffic on page reload
+      // Throttle requests to avoid overwhelming server - 3 at a time with 200ms delay
+      // Faster than before for better UX
       const results: WeatherData[] = [];
-      const batchSize = 2; // Reduced from 3 to 2
+      const batchSize = 3; // Increased back to 3 for faster loading
 
       for (let i = 0; i < activeCityNames.length; i += batchSize) {
         const batch = activeCityNames.slice(i, i + batchSize);
@@ -254,6 +267,9 @@ export default function WeatherDashboard() {
           })
             .then(async (res) => {
               if (res.status === 429) {
+                rateLimitDetected = true;
+                const retryAfter = res.headers.get('Retry-After');
+                retryAfterTime = retryAfter ? `${retryAfter} seconds` : '15 minutes';
                 console.warn(`Rate limited when fetching ${cityName}`);
                 return null;
               }
@@ -268,15 +284,22 @@ export default function WeatherDashboard() {
         const batchResults = await Promise.all(batchPromises);
         results.push(...batchResults.filter(r => r !== null));
 
-        // Increased delay between batches from 200ms to 400ms
+        // Reduced delay between batches from 400ms to 200ms for faster loading
         if (i + batchSize < activeCityNames.length) {
-          await new Promise(resolve => setTimeout(resolve, 400));
+          await new Promise(resolve => setTimeout(resolve, 200));
         }
       }
 
       setOtherCitiesData(results);
+
+      // Set error state if rate limit was detected
+      if (rateLimitDetected) {
+        setRateLimitError(`Rate limit reached. Some cities could not be loaded. Please wait ${retryAfterTime} before reloading.`);
+      }
     } catch (error) {
       console.error("Error fetching other cities data:", error);
+    } finally {
+      setIsSidebarLoading(false);
     }
   };
 
@@ -294,8 +317,10 @@ export default function WeatherDashboard() {
 
     const searchCity = tmp.trim();
 
-    // Just switch to the searched city (view only, no auto-add)
+    // Switch to the searched city (will show toast if not found)
+    // Force fetch even when cities list is empty
     setCity(searchCity);
+    fetchWeatherData(searchCity, false);
     setTmp("");
   };
 
@@ -311,6 +336,33 @@ export default function WeatherDashboard() {
     return (
       <div className="flex justify-center items-center h-screen text-red-500">
         {error}
+      </div>
+    );
+  }
+
+  if (rateLimitError) {
+    return (
+      <div className="flex flex-col justify-center items-center h-screen text-red-500 gap-4">
+        <div className="text-xl font-semibold">⚠️ Rate Limit Reached</div>
+        <div className="text-center max-w-md">{rateLimitError}</div>
+        <div className="flex gap-2">
+          <button
+            onClick={() => {
+              setRateLimitError("");
+              setIsLoading(true);
+              // Trigger a re-fetch by clearing and resetting
+              setTimeout(() => {
+                window.location.reload();
+              }, 100);
+            }}
+            className="mt-4 px-4 py-2 bg-blue-500 text-white rounded hover:bg-blue-600"
+          >
+            Reload Page
+          </button>
+        </div>
+        <p className="text-sm text-gray-600">
+          Please wait for the specified time before reloading to avoid hitting the rate limit again.
+        </p>
       </div>
     );
   }
@@ -573,6 +625,7 @@ export default function WeatherDashboard() {
           otherCitiesData={otherCitiesData}
           isCelsius={isCelsius}
           setCity={setCity}
+          isLoading={isSidebarLoading}
         />
       </main>
       {isAuthenticated && <WeatherVisualization city={city} isCelsius={isCelsius} />}

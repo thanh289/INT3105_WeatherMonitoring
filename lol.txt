@@ -1,0 +1,5 @@
+nút try again lúc rateLimit trong user
+cần xem lại các loại limit
+guest hiện tại reload 1 lần bị ratelimit luôn ? chặt quá?
+cache frontend + backend
+clean code

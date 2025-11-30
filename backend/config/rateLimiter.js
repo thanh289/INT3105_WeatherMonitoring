@@ -9,16 +9,46 @@ const generalLimiter = rateLimit({
   standardHeaders: true, // Return rate limit info in the `RateLimit-*` headers
   legacyHeaders: true, // Return `X-RateLimit-*` headers
   skip: (req) => {
-    // Skip health checks and skip authenticated requests (they get higher limits).
+    // Skip health checks and authenticated users (they have separate limiter)
     const url = req.originalUrl || req.url;
     const path = req.path;
-    if (req.user) return true; // Authenticated requests are not subject to generalLimiter
+    if (req.user) return true; // Skip - use authenticatedLimiter instead
     return url.includes('/health') || path.includes('/health') ||
       url === '/api/health' || path === '/health';
   },
   handler: (req, res) => {
     res.status(429).json({
       error: 'Too many requests from this IP, please try again later.',
+      retryAfter: '15 minutes'
+    });
+  }
+});
+
+// Authenticated users limiter: 500 requests per 15 minutes (5x more than guests)
+const authenticatedLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000, // 15 minutes
+  max: 500, // Authenticated users get higher limit
+  standardHeaders: true,
+  legacyHeaders: true,
+  skip: (req) => {
+    // Only apply to authenticated users
+    const url = req.originalUrl || req.url;
+    const path = req.path;
+    // Skip health checks and non-authenticated requests
+    if (!req.user) return true; // Skip - use generalLimiter instead
+    return url.includes('/health') || path.includes('/health') ||
+      url === '/api/health' || path === '/health';
+  },
+  keyGenerator: (req, res) => {
+    // Use userId as key for authenticated users
+    if (req.user && req.user._id) {
+      return `auth:${req.user._id}`;
+    }
+    return ipKeyGenerator(req, res);
+  },
+  handler: (req, res) => {
+    res.status(429).json({
+      error: 'Too many requests. Please wait a moment before trying again.',
       retryAfter: '15 minutes'
     });
   }
@@ -93,6 +123,7 @@ const authLimiter = rateLimit({
 
 module.exports = {
   generalLimiter,
+  authenticatedLimiter,
   alertLimiter,
   authLimiter,
   guestWeatherLimiter,
