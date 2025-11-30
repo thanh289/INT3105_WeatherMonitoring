@@ -15,15 +15,16 @@ Hệ thống giám sát thời tiết cung cấp:
 - **Cảnh báo thông minh** qua email khi nhiệt độ vượt ngưỡng
 - **Kiến trúc bền vững** với circuit breaker và retry pattern
 
-**Lớp học phần**: Kiến trúc phần mềm - IN3105 2
-**Giảng viên hướng dẫn**: Ths.Trần Mạnh Cường
+**Lớp học phần**: Kiến trúc phần mềm - INT3105 2
 
-**Thành viên nhóm 14:**:
+**Giảng viên hướng dẫn**: Ths. Trần Mạnh Cường
 
-1.  Trần Duy Thành -
-2.  Dương Anh Tuấn -
-3.  Nguyễn Lê Anh Tuấn -
-4.  Nguyễn Tuấn Nghĩa - 23021648
+**Thành viên nhóm 14:**
+
+1. Trần Duy Thành -
+2. Dương Anh Tuấn -
+3. Nguyễn Lê Anh Tuấn -
+4. Nguyễn Tuấn Nghĩa - 23021648
 
 ---
 
