@@ -38,8 +38,6 @@ export default function WeatherDashboard() {
   const [isCityManagementOpen, setIsCityManagementOpen] = useState(false);
   const [cities, setCities] = useState<City[]>([]);
   const [showLoginPrompt, setShowLoginPrompt] = useState(false);
-  const abortControllerRef = useRef<AbortController | null>(null);
-  const debounceTimerRef = useRef<NodeJS.Timeout | null>(null);
   const previousCitiesRef = useRef<City[]>([]);
   const inFlightRequestsRef = useRef<Map<string, Promise<WeatherData>>>(new Map());
 
@@ -56,7 +54,6 @@ export default function WeatherDashboard() {
       fetchActiveCities();
     } else if (isGuest) {
       fetchGuestCities();
-      // Hide health check when logged out
       setShowHealth(false);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -64,11 +61,6 @@ export default function WeatherDashboard() {
 
   useEffect(() => {
     if (cities.length > 0) {
-      // Clear previous debounce timer
-      if (debounceTimerRef.current) {
-        clearTimeout(debounceTimerRef.current);
-      }
-
       // Check if we already have this city's data in sidebar
       const cachedCityData = otherCitiesData.find(c => c.name === city);
       if (cachedCityData) {
@@ -78,17 +70,9 @@ export default function WeatherDashboard() {
         return;
       }
 
-      // debound
-      debounceTimerRef.current = setTimeout(() => {
-        const isFirstLoad = weatherData === undefined;
-        fetchWeatherData(city, isFirstLoad);
-      }, 300);
-
-      return () => {
-        if (debounceTimerRef.current) {
-          clearTimeout(debounceTimerRef.current);
-        }
-      };
+      // Cache will handle instant response, no debounce needed
+      const isFirstLoad = weatherData === undefined;
+      fetchWeatherData(city, isFirstLoad);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [city, cities, otherCitiesData]);
@@ -96,16 +80,13 @@ export default function WeatherDashboard() {
   // Fetch other cities data only when cities list changes, not on every city switch
   useEffect(() => {
     if (cities.length > 0) {
-      const initialFetchTimeout = setTimeout(() => {
-        fetchOtherCitiesData();
-      }, 300);
+      fetchOtherCitiesData();
 
       const intervalId = setInterval(() => {
         fetchOtherCitiesData();
-      }, 5 * 60 * 1000);
+      }, 15 * 60 * 1000);
 
       return () => {
-        clearTimeout(initialFetchTimeout);
         clearInterval(intervalId);
       };
     }
@@ -167,14 +148,6 @@ export default function WeatherDashboard() {
       }
     }
 
-    // Cancel previous request if exists
-    if (abortControllerRef.current) {
-      abortControllerRef.current.abort();
-    }
-
-    // Create new AbortController for this request
-    abortControllerRef.current = new AbortController();
-
     // Check cache first
     const cacheKey = `weather:${city}`;
     const cachedWeather = cache.get<WeatherData>(cacheKey);
@@ -202,7 +175,7 @@ export default function WeatherDashboard() {
         }
         const response = await fetch(
           `${import.meta.env.VITE_API_BASE_URL}/api/weather/${city}`,
-          { headers, signal: abortControllerRef.current!.signal }
+          { headers }
         );
 
         if (!response.ok) {
@@ -230,9 +203,6 @@ export default function WeatherDashboard() {
         fetchDailySummary(city);
         return data;
       } catch (error) {
-        if (error instanceof Error && error.name === 'AbortError') {
-          throw error;
-        }
         if (error instanceof Error) {
           setError(error.message);
         } else {
@@ -260,6 +230,9 @@ export default function WeatherDashboard() {
       // Error already handled in inner try-catch
     }
   };
+
+
+
 
   const fetchDailySummary = async (city: string) => {
     try {
@@ -327,6 +300,9 @@ export default function WeatherDashboard() {
       setIsLoading(false);
     }
   };
+
+
+
 
   const fetchOtherCitiesData = async () => {
     try {
@@ -447,7 +423,7 @@ export default function WeatherDashboard() {
     return (
       <div className="flex flex-col justify-center items-center h-screen gap-4 bg-gray-50">
         <div className="text-center max-w-md p-8 bg-white rounded-lg shadow-lg">
-          <div className="text-6xl mb-4"></div>
+          <div className="text-6xl mb-4">🌤️</div>
           <h2 className="text-2xl font-bold mb-2">Welcome to Weather Dashboard!</h2>
           <p className="text-gray-600 mb-6">
             Get started by adding cities you want to track. You can add up to {user?.cityQuota || 20} cities.

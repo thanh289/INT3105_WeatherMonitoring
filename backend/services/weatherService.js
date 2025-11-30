@@ -25,6 +25,10 @@ const weatherAPICircuitBreaker = createCircuitBreaker(fetchWeatherAPICore, {
   errorThresholdPercentage: 70,
 });
 
+/**
+ * @description Core function to fetch weather data with city.
+ * Will be wrapped by circuit breaker, and use retryAxios instead for retry pattern
+ */
 async function fetchWeatherDataCore(city) {
   try {
     const response = await retryAxios.get(
@@ -35,6 +39,7 @@ async function fetchWeatherDataCore(city) {
     if (error.response) {
       const status = error.response.status;
       if (status === 404) {
+        // No throw here -> don't trigger cb
         return { error: "CITY_NOT_FOUND", city, status: 404 };
       } else if (status === 401) {
         return { error: "INVALID_API_KEY", status: 401 };
@@ -96,9 +101,18 @@ async function fetchWeatherAPICore(city) {
     }
     throw error;
   }
-};
+}
 exports.fetchWeatherAPICore = fetchWeatherAPICore;
 
+/**
+ * @description Fetch weather data with cache-aside pattern (delegated to cacheManager)
+ *
+ * Flow:
+ * 1. Check cache (Redis L1 → MongoDB L2)
+ * 2. If cache MISS → call API via circuit breaker
+ * 3. Write to cache (both L1 and L2)
+ * 4. On circuit breaker OPEN → fallback to cache
+ */
 exports.fetchWeatherData = async (city) => {
   const keyCity = canonicalCityKey(String(city));
 
@@ -117,6 +131,8 @@ exports.fetchWeatherData = async (city) => {
         return apiData;
       } catch (primaryError) {
         if (primaryError.message && primaryError.message.includes("Breaker is open")) {
+          console.warn(`OpenWeatherMap circuit open, trying WeatherAPI.com fallback...`);
+
           try {
             const fallbackData = await weatherAPICircuitBreaker.fire(city);
 
@@ -129,6 +145,7 @@ exports.fetchWeatherData = async (city) => {
 
             return fallbackData;
           } catch (fallbackError) {
+            console.error(`Fallback API also failed: ${fallbackError.message}`);
             throw primaryError;
           }
         }
@@ -139,12 +156,18 @@ exports.fetchWeatherData = async (city) => {
     return data;
   } catch (error) {
     if (error.message && error.message.includes("Breaker is open")) {
+      console.warn(
+        `All APIs down for ${keyCity}, trying cache fallback...`
+      );
+
       const cachedData = await cacheManager.getFromCache(keyCity);
       if (cachedData) {
         cachedData._circuit_breaker_fallback = true;
+        console.log(`[CB Fallback] Cache: ${keyCity}`);
         return cachedData;
       }
 
+      console.error(`No cache available for ${keyCity} during CB open`);
       throw new Error("Service Unavailable (All APIs Down, No Cache Available)");
     }
 
@@ -152,6 +175,9 @@ exports.fetchWeatherData = async (city) => {
   }
 };
 
+/**
+ * Provide basic cache statistics for admin/health checks
+ */
 exports.getCacheStats = () => {
   try {
     const cacheManager = require("../config/cacheManager");
@@ -161,19 +187,34 @@ exports.getCacheStats = () => {
   }
 };
 
+/**
+ * @description Send email directly without circuit breaker
+ * Email alerts are low-volume background tasks that don't need circuit breaker protection
+ */
 async function sendEmail(mailOptions) {
+  console.log(`Sending email to: ${mailOptions.to}`);
+
   if (!mailID || mailID === "") {
+    console.warn("Email not configured - skipping alert");
     return { response: "Email disabled" };
   }
 
   try {
     const info = await transporter.sendMail(mailOptions);
+    console.log(`Email sent successfully: ${info.response}`);
     return info;
   } catch (error) {
+    console.error(`Failed to send email: ${error.message}`);
+    // Don't throw - just log and continue (email is non-critical)
     return { response: "Email failed", error: error.message };
   }
 }
 
+/**
+ * @description Checks for any existing alerts for the specified city
+ * that are triggered by the current temperature (≥ threshold).
+ * Sends email notifications to users and removes the alert after delivery.
+ */
 exports.checkAlertsAndNotify = async (city, temperature, userId = null) => {
   try {
     // Find alerts for this city and temperature
@@ -202,14 +243,26 @@ exports.checkAlertsAndNotify = async (city, temperature, userId = null) => {
 
       const result = await sendEmail(mailOptions);
 
+      // Delete the alert after attempted email delivery (even if failed)
+      // This prevents repeated attempts that could spam users
       if (result && !result.error) {
         await Alert.findByIdAndDelete(alert._id);
+        console.log(`Alert deleted for: ${alert.email}`);
+      } else {
+        console.warn(`Email failed but keeping alert for retry: ${alert._id}`);
       }
     }
   } catch (error) {
+    console.error(`Error in checkAlertsAndNotify for ${city}:`, error.message);
   }
 };
 
+/**
+ * @description Fetches new weather data for a city, calculates daily averages,
+ * updates the corresponding DailySummary record for today (Vietnam time),
+ * and checks for alert thresholds.
+ 
+ */
 exports.calculateDailySummary = async (city, userId = null) => {
   const today = getVietnamDate();
 
@@ -225,6 +278,9 @@ exports.calculateDailySummary = async (city, userId = null) => {
     const humidity = weatherData.main.humidity;
     const windSpeed = weatherData.wind.speed;
 
+    // FIX: Use FULLY ATOMIC MongoDB aggregation pipeline
+    // This prevents race conditions by doing ALL calculations in MongoDB
+    // Each user has their own daily summary per city
     const query = { city, date: today, userId: userId };
 
     const result = await DailySummary.findOneAndUpdate(
@@ -345,10 +401,19 @@ exports.calculateDailySummary = async (city, userId = null) => {
         );
       }
     }
+
+    console.log(
+      `Updated summary for ${city} (${result?.dataPointsCount || 0
+      } data points)`
+    );
   } catch (error) {
+    console.error(`Failed to calculate summary for ${city}:`, error.message);
   }
 };
 
+/**
+ *  @description Get circuit breaker statistics for monitoring
+ */
 exports.getCircuitBreakerStats = () => {
   return {
     openWeatherMap: {

@@ -1,9 +1,3 @@
-/**
- * Frontend Cache Utility with TTL (Time-To-Live)
- * Implements cache-aside pattern using localStorage/sessionStorage
- * Prevents rate limiting by caching API responses on client-side
- */
-
 interface CacheEntry<T> {
     data: T;
     timestamp: number;
@@ -199,17 +193,16 @@ class FrontendCache {
     }
 }
 
-// Cache TTL configurations (in milliseconds)
+
+// Aligned with backend cronjob schedule (15 minutes)
 export const CacheTTL = {
-    WEATHER: 5 * 60 * 1000, // 5 minutes - weather changes frequently
-    SUMMARY: 10 * 60 * 1000, // 10 minutes - daily summary
-    SUMMARIES: 30 * 60 * 1000, // 30 minutes - historical data
-    CITIES: 60 * 60 * 1000, // 60 minutes - city list rarely changes
-    PROFILE: 24 * 60 * 60 * 1000, // 24 hours - user profile
-} as const;
+    WEATHER: 15 * 60 * 1000,
+    SUMMARY: 15 * 60 * 1000,
+    SUMMARIES: 30 * 60 * 1000, // historical data
+    CITIES: 60 * 60 * 1000, //  city list rarely changes
+    PROFILE: 24 * 60 * 60 * 1000, //user profile
+} as const
 
-// Export singleton instance
+
 export const cache = new FrontendCache(false, "weather_cache_");
-
-// Export class for custom instances
 export default FrontendCache;

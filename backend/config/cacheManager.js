@@ -2,11 +2,12 @@ const { getRedisClient } = require("./redis");
 const cacheMetrics = require("../utils/cacheMetrics");
 
 // Default TTL configurations (in seconds)
-const DEFAULT_TTL = parseInt(process.env.CACHE_TTL_SECONDS || "600", 10); // 10 minutes default
+// Aligned with cronjob schedule (15 minutes)
+const DEFAULT_TTL = parseInt(process.env.CACHE_TTL_SECONDS || "900", 10);
 
 const TTL_CONFIG = {
-  weather: DEFAULT_TTL, // 5 minutes - weather data changes frequently
-  summary: 600, // 10 minutes - daily summary
+  weather: DEFAULT_TTL, // 15 minutes - matches cronjob schedule
+  summary: 900, // 15 minutes - daily summary updates with cronjob
   summaries: 1800, // 30 minutes - historical data
   cities: 3600, // 60 minutes - city list rarely changes
 };

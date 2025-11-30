@@ -38,7 +38,7 @@ axiosRetry.default(retryAxios, {
                     return true;
                 }
 
-                // Other 4xx - NO retry (404, 401, etc.)
+                // Other 4xx 
                 // console.log(`Client error (${status}) - will NOT retry`);
                 return false;
             }

@@ -10,6 +10,5 @@ router.post("/login", authLimiter, authController.login);
 
 // Protected routes
 router.get("/me", authenticate, authController.getProfile);
-router.put("/profile", authenticate, authController.updateProfile);
 
 module.exports = router;
