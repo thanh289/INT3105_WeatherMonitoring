@@ -21,9 +21,9 @@ Hệ thống giám sát thời tiết cung cấp:
 
 **Thành viên nhóm 14:**
 
-1. Trần Duy Thành -
-2. Dương Anh Tuấn -
-3. Nguyễn Lê Anh Tuấn -
+1. Trần Duy Thành - 23021720
+2. Dương Anh Tuấn - 23021704
+3. Nguyễn Lê Anh Tuấn - 23021708
 4. Nguyễn Tuấn Nghĩa - 23021648
 
 ---
@@ -47,6 +47,10 @@ Hệ thống giám sát thời tiết cung cấp:
 - **Rate Limiting** - Bảo vệ chống lạm dụng API
 - **Response Compression** - Giảm băng thông với nén gzip
 - **Health Monitoring** - Endpoint `/api/health` để kiểm tra trạng thái
+- **Parallel Cron Processing** - Cập nhật thành phố song song thay vì tuần tự
+- **Connection Pool Optimization** - Tăng số cổng kết nối tới database
+- **Management cities** - Có thể thêm bớt các city bên sidebar thay vì hardcode
+  
 
 ---
 
