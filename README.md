@@ -2,19 +2,6 @@
 
 Dự án gốc: https://github.com/Deadrohan19/weather-monitoring
 
----
-
-## Tổng Quan
-
-Hệ thống giám sát thời tiết là một giải pháp toàn diện và bền vững, cung cấp:
-
-- **Dữ liệu thời tiết thời gian thực** từ OpenWeatherMap API với WeatherAPI.com làm fallback
-- **Cache thông minh** với Redis giúp tăng tốc **50-100 lần**
-- **Xác thực người dùng** với JWT và kiểm soát truy cập dựa trên vai trò
-- **Tóm tắt hàng ngày** với tính toán tự động mỗi 15 phút
-- **Cảnh báo thông minh** qua email khi nhiệt độ vượt ngưỡng
-- **Kiến trúc bền vững** với **Circuit Breaker** và **Retry Pattern**
-
 **Lớp học phần**: Kiến trúc phần mềm - INT3105 2
 
 **Giảng viên hướng dẫn**: Ths. Trần Mạnh Cường
