@@ -27,7 +27,7 @@ const generalLimiter = rateLimit({
 // Authenticated users limiter: 1000 requests per 15 minutes
 const authenticatedLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
-  max: 1000, // Authenticated users get much higher limit
+  max: 100, // Authenticated users get much higher limit
   standardHeaders: true,
   legacyHeaders: true,
   skip: (req) => {

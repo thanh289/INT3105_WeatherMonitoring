@@ -34,7 +34,6 @@ export default function WeatherDashboard() {
   const [isRefreshing, setIsRefreshing] = useState(false); // For city switching
   const [isSidebarLoading, setIsSidebarLoading] = useState(false); // For sidebar loading
   const [error, setError] = useState("");
-  const [rateLimitError, setRateLimitError] = useState(""); // For rate limit display
   const [isPopoverOpen, setIsPopoverOpen] = useState(false);
   const [showHealth, setShowHealth] = useState(false);
   const [isCityManagementOpen, setIsCityManagementOpen] = useState(false);
@@ -140,7 +139,14 @@ export default function WeatherDashboard() {
         if (response.status === 429) {
           const retryAfter = response.headers.get('Retry-After');
           const waitTime = retryAfter ? `${retryAfter} seconds` : 'a few minutes';
-          setRateLimitError(`Rate limit reached. Please wait ${waitTime} before trying again.`);
+          toast({
+            title: "⚠️ Rate Limit Reached",
+            description: `Too many requests. Please wait ${waitTime} before trying again. Logging you out...`,
+            variant: "destructive",
+          });
+          setTimeout(() => {
+            logout();
+          }, 3000); // Wait 3 seconds before logging out
           return;
         }
         if (response.status === 503) {
@@ -218,8 +224,14 @@ export default function WeatherDashboard() {
       if (response.status === 429) {
         const retryAfter = response.headers.get('Retry-After');
         const waitTime = retryAfter ? `${retryAfter} seconds` : '15 minutes';
-        setRateLimitError(`Rate limit reached. Too many requests. Please wait ${waitTime} before reloading.`);
-        setIsLoading(false);
+        toast({
+          title: "⚠️ Rate Limit Reached",
+          description: `Too many requests. Please wait ${waitTime} before trying again. Logging you out...`,
+          variant: "destructive",
+        });
+        setTimeout(() => {
+          logout();
+        }, 3000); // Wait 3 seconds before logging out
         return;
       }
 
@@ -299,7 +311,14 @@ export default function WeatherDashboard() {
 
       // Set error state if rate limit was detected
       if (rateLimitDetected) {
-        setRateLimitError(`Rate limit reached. Some cities could not be loaded. Please wait ${retryAfterTime} before reloading.`);
+        toast({
+          title: "Rate Limit Reached",
+          description: `Some cities could not be loaded. Please wait ${retryAfterTime} before trying again. Logging you out...`,
+          variant: "destructive",
+        });
+        setTimeout(() => {
+          logout();
+        }, 2000); // Wait 3 seconds before logging out
       }
     } catch (error) {
       console.error("Error fetching other cities data:", error);
@@ -341,33 +360,6 @@ export default function WeatherDashboard() {
     return (
       <div className="flex justify-center items-center h-screen text-red-500">
         {error}
-      </div>
-    );
-  }
-
-  if (rateLimitError) {
-    return (
-      <div className="flex flex-col justify-center items-center h-screen text-red-500 gap-4">
-        <div className="text-xl font-semibold">⚠️ Rate Limit Reached</div>
-        <div className="text-center max-w-md">{rateLimitError}</div>
-        <div className="flex gap-2">
-          <button
-            onClick={() => {
-              setRateLimitError("");
-              setIsLoading(true);
-              // Trigger a re-fetch by clearing and resetting
-              setTimeout(() => {
-                window.location.reload();
-              }, 100);
-            }}
-            className="mt-4 px-4 py-2 bg-blue-500 text-white rounded hover:bg-blue-600"
-          >
-            Reload Page
-          </button>
-        </div>
-        <p className="text-sm text-gray-600">
-          Please wait for the specified time before reloading to avoid hitting the rate limit again.
-        </p>
       </div>
     );
   }
