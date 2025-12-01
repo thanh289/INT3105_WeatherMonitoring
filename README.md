@@ -1,124 +1,119 @@
 # Weather Monitoring System
 
-Base project was taken from https://github.com/Deadrohan19/weather-monitoring
+Dự án gốc: https://github.com/Deadrohan19/weather-monitoring
 
+---
 
-## Overview
+## Tổng Quan
 
-This Weather Monitoring System is a full-stack application that fetches real-time weather data for multiple cities, calculates daily summaries, and provides alerting capabilities based on user-defined thresholds.
+Hệ thống giám sát thời tiết là một giải pháp toàn diện và bền vững, cung cấp:
 
-## Features
+- **Dữ liệu thời tiết thời gian thực** từ OpenWeatherMap API với WeatherAPI.com làm fallback
+- **Cache thông minh** với Redis giúp tăng tốc **50-100 lần**
+- **Xác thực người dùng** với JWT và kiểm soát truy cập dựa trên vai trò
+- **Tóm tắt hàng ngày** với tính toán tự động mỗi 15 phút
+- **Cảnh báo thông minh** qua email khi nhiệt độ vượt ngưỡng
+- **Kiến trúc bền vững** với **Circuit Breaker** và **Retry Pattern**
 
-- Real-time weather data fetching for multiple cities
-- Daily weather summaries including average, maximum, and minimum temperatures
-- User-configurable weather alerts
-- RESTful API for weather data and alerts
-- Frontend dashboard for data visualization
+**Lớp học phần**: Kiến trúc phần mềm - INT3105 2
 
-## Tech Stack
+**Giảng viên hướng dẫn**: Ths. Trần Mạnh Cường
 
-- Backend: Node.js with Express.js
-- Frontend: React.js
-- Database: MongoDB
+**Thành viên nhóm 14:**
 
-## Prerequisites
+1. Trần Duy Thành - 23021720
+2. Dương Anh Tuấn - 23021704
+3. Nguyễn Lê Anh Tuấn - 23021708
+4. Nguyễn Tuấn Nghĩa - 23021648
 
-Before you begin, ensure you have met the following requirements:
+---
 
-- Node.js (v14 or later)
-- npm (v6 or later)
-- MongoDB (v4 or later)
-- An OpenWeatherMap API key
+## Tính Năng
 
-## Installation
+### Tính Năng Cơ Bản
 
-1. Clone the repository:
-```
-git clone https://github.com/thanh289/INT3105_WeatherMonitoring.git
-```
+* **Giám Sát Đa Thành Phố** - Theo dõi thời tiết thành phố
+* **Dữ Liệu Thời Gian Thực** - Điều kiện thời tiết cập nhật mỗi 15 phút
+* **Phân Tích Lịch Sử** - Lịch sử thời tiết với trực quan hóa xu hướng
+* **Cảnh Báo Thông Minh** - Thông báo email cho ngưỡng nhiệt độ tùy chỉnh
 
-2. Install backend dependencies:
-```
-npm install
-```
+### Tính Năng Nâng Cao (So với hệ thống gốc)
 
-3. Install frontend dependencies:
-```
-cd frontend
-npm install
-```
+* **Redis Cache-Aside Pattern** - Tăng tốc nhiều lần với cache thông minh
+* **Fallback API Pattern** - Tự động chuyển sang WeatherAPI.com khi OpenWeatherMap lỗi
+* **Circuit Breaker (Opossum)** - Giảm thiểu ảnh hưởng khi API bên ngoài lỗi
+* **Retry Logic (Axios-retry)** - Tự động thử lại (3 lần) cho lỗi tạm thời (lỗi mạng, server unavailable,...)
+* **Rate Limiting** - Bảo vệ chống lạm dụng API
+* **Response Compression** - Giảm băng thông với nén gzip
+* **Health Monitoring** - Endpoint `/api/health` để kiểm tra trạng thái
+* **Parallel Cron Processing** - Cập nhật thành phố song song thay vì tuần tự
+* **Connection Pool Optimization** - Tăng số cổng kết nối tới database
+* **Quản Lý Thành Phố** - Có thể thêm bớt các city bên sidebar thay vì hardcode
+* **Quản Lý Người Dùng** - Xác thực bảo mật với danh sách thành phố cá nhân
+* **Atomic Operations** - Sử dụng MongoDB aggregation pipeline để tránh race conditions khi tính toán daily summaries
 
-4. Create a `.env` file in the `project` directory with the following content:
-```
-MONGODB_URI=your_mongodb_connection_string
-OPENWEATHERMAP_API_KEY=your_openweathermap_api_key
-PORT=5000
-MAIL_ID=your_email_id
-APP_PASS=your_email_app_password
-```
-5. Create another `.env` file in `./frontend` directory with content:
-```
-VITE_API_BASE_URL=http://localhost:5000
-```
+---
 
-## Running the Application
+## Công Nghệ Sử Dụng
 
-1. Start the backend server:
-```
-npm start
-```
+### Backend
 
-2. In a new terminal, start the frontend development server:
-```
-cd frontend
-npm run dev
-```
+* **Runtime**: Node.js v14+
+* **Framework**: Express.js
+* **Database**: MongoDB v4+ (Mongoose ODM)
+* **Cache**: Redis (ioredis client)
+* **Authentication**: JWT + bcryptjs
+* **Email**: Nodemailer
+* **Resilience**: Opossum (Circuit Breaker), Axios-retry
+* **Scheduling**: node-cron
 
-3. Open your browser and navigate to `http://localhost:5173` to view the application.
+### Frontend
 
+* **Framework**: React 18+
+* **Build Tool**: Vite
+* **UI Components**: Custom components với Tailwind CSS
+* **Charts**: Chart.js + react-chartjs-2
+* **HTTP Client**: Axios
+* **State Management**: React Hooks
 
-## API Endpoints
+### DevOps
 
-- GET `/api/weather/:city` - Get current weather for a city
-- GET `/api/summary/:city` - Get daily summary for a city
-- GET `/api/summaries/:city` - Get all summaries for a city
-- POST `/api/setAlert` - Set a new weather alert
+* **Containerization**: Hỗ trợ Docker
+* **Monitoring**: Health check endpoints
+* **Performance**: Redis metrics, Cache hit rate tracking
+* **Kiểm Thử Hiệu Năng**: **k6** (Performance & Load Testing)
 
-## Design Choices
+---
 
-1. **Microservice Architecture**: The application is divided into backend and frontend services, allowing for independent scaling and maintenance.
+## Phân Tích Cải Tiến Hiệu Năng
 
-2. **RESTful API**: The backend exposes a RESTful API, making it easy to integrate with various frontend frameworks or mobile applications in the future.
+Kiểm thử được thực hiện bằng **k6** (Smoke Test: 5 VUs trong 30s) cho thấy sự cải thiện đột phá sau khi áp dụng các tính năng nâng cao (Cache, Resilience).
 
-3. **Cron Jobs**: We use node-cron to schedule periodic weather data fetching, ensuring our database is always up-to-date without overwhelming the OpenWeatherMap API.
+| Chỉ số | Trước Cải tiến | Sau Cải tiến | Hiệu quả |
+| :--- | :--- | :--- | :--- |
+| **Trạng thái** | Lỗi (FAILED) | Thành công (SUCCESS) | Khắc phục hoàn toàn lỗi |
+| **Yêu cầu Thất bại** | **60 / 120 (50%)** | **0 / 120 (0%)** | **Giảm 100%** lỗi |
+| **Avg Response Time** | **68.15 ms** | **3.40 ms** | **Giảm ~20 lần** độ trễ |
+| **p95 Response Time** | **380.59 ms** | **6.39 ms** | **Giảm ~60 lần** độ trễ |
 
-4. **MongoDB**: Chosen for its flexibility with document-based storage, which is ideal for storing varying weather data structures.
+---
 
-5. **React Hooks**: The frontend extensively uses React Hooks for state management and side effects, promoting cleaner and more maintainable code.
+## Yêu Cầu Hệ Thống
 
-6. **Error Handling**: Comprehensive error handling is implemented both in the backend and frontend to provide informative feedback to users.
+Trước khi bắt đầu, đảm bảo bạn đã cài đặt:
 
-7. **Email Notifications**: Nodemailer is used to send email alerts when user-defined weather thresholds are breached.
+- Node.js
+- npm
+- MongoDB
+- Redis
+- OpenWeatherMap API Key
 
-## UI
-![dashboard](weather_dashboard.png)
+---
 
-## Dependencies
+## Cài Đặt
 
-### Backend Dependencies
+### 1. Clone Repository
 
-- express: Web application framework
-- mongoose: MongoDB object modeling tool
-- node-cron: Task scheduler in Node.js
-- axios: Promise based HTTP client
-- nodemailer: Send emails from Node.js
-- dotenv: Loads environment variables from .env file
-- cors: Enable CORS with various options
-
-### Frontend Dependencies
-
-- react: JavaScript library for building user interfaces
-- react-dom: React package for working with the DOM
-- axios: Promise based HTTP client
-- chart.js: JavaScript charting library
-- react-chartjs-2: React wrapper for Chart.js
+```bash
+git clone [https://github.com/thanh289/INT3105_WeatherMonitoring.git](https://github.com/thanh289/INT3105_WeatherMonitoring.git)
+cd INT3105_WeatherMonitoring
