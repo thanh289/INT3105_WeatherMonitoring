@@ -13,7 +13,6 @@ import { WeatherVisualization } from "./Visualization";
 import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
 import AlertForm from "./AlertForm";
 import HealthCheck from "./HealthCheck";
-import CacheStats from "./CacheStats";
 import CityManagement from "./CityManagement";
 import AuthPage from "./AuthPage";
 import { useToast } from "@/hooks/use-toast";
@@ -47,10 +46,7 @@ export default function WeatherDashboard() {
   const [isFetchingCities, setIsFetchingCities] = useState(false); // Prevent duplicate city fetch
   const hasFetchedCities = useRef(false); // Track if cities already fetched (StrictMode guard)
 
-  // Save selected city to localStorage
-  useEffect(() => {
-    localStorage.setItem("selectedCity", city);
-  }, [city]);
+  // Note: selectedCity will be saved to localStorage only after successful weather fetch
 
   useEffect(() => {
     if (hasFetchedCities.current) return; // Skip if already fetched (StrictMode guard)
@@ -187,6 +183,13 @@ export default function WeatherDashboard() {
             description: `"${city}" not found. Please check the city name and try again.`,
             variant: "destructive",
           });
+          // Don't cache error responses - delete any existing cache for this city
+          cache.delete(cacheKey);
+          // Also remove from localStorage if it was saved
+          const savedCity = localStorage.getItem("selectedCity");
+          if (savedCity === city) {
+            localStorage.removeItem("selectedCity");
+          }
           // Don't update weatherData, keep showing previous city
           return;
         }
@@ -226,6 +229,9 @@ export default function WeatherDashboard() {
 
       // Cache the weather data
       cache.set(cacheKey, data, CacheTTL.WEATHER);
+
+      // Save valid city to localStorage only after successful fetch
+      localStorage.setItem("selectedCity", city);
 
       // Always fetch daily summary to update it
       fetchDailySummary(city);
@@ -659,15 +665,10 @@ export default function WeatherDashboard() {
       </nav>
 
       {showHealth && user?.role === "admin" && (
-        <>
-          <HealthCheck
-            isAdmin={user?.role === "admin"}
-            token={token || undefined}
-          />
-          <div className="mt-4">
-            <CacheStats />
-          </div>
-        </>
+        <HealthCheck
+          isAdmin={user?.role === "admin"}
+          token={token || undefined}
+        />
       )}
 
       <main className="grid grid-cols-3 gap-4 relative">

@@ -424,8 +424,7 @@ exports.calculateDailySummary = async (city, userId = null) => {
     }
 
     console.log(
-      `Updated summary for ${city} (${
-        result?.dataPointsCount || 0
+      `Updated summary for ${city} (${result?.dataPointsCount || 0
       } data points)`
     );
   } catch (error) {
@@ -442,27 +441,45 @@ exports.getCircuitBreakerStats = () => {
       state: weatherCircuitBreaker.opened
         ? "OPEN"
         : weatherCircuitBreaker.halfOpen
-        ? "HALF_OPEN"
-        : "CLOSED",
+          ? "HALF_OPEN"
+          : "CLOSED",
       stats: weatherCircuitBreaker.stats,
     },
     weatherAPI: {
       state: weatherAPICircuitBreaker.opened
         ? "OPEN"
         : weatherAPICircuitBreaker.halfOpen
-        ? "HALF_OPEN"
-        : "CLOSED",
+          ? "HALF_OPEN"
+          : "CLOSED",
       stats: weatherAPICircuitBreaker.stats,
     },
   };
 };
 /**
- * @description Provide basic cache statistics for health checks.
- * Currently the app does not use an application cache, so return placeholder values.
+ * @description Get Redis cache statistics for health checks.
  */
-exports.getCacheStats = () => {
+exports.getCacheStats = async () => {
+  const { getCacheMetrics, getCacheSize } = require("../config/cacheManager");
+  const { isRedisAvailable } = require("../config/redis");
+
+  if (!isRedisAvailable()) {
+    return {
+      hitRate: "Redis unavailable",
+      cacheSize: 0,
+      status: "DOWN",
+    };
+  }
+
+  const metrics = getCacheMetrics();
+  const actualSize = await getCacheSize();
+
   return {
-    hitRate: "N/A",
-    cacheSize: 0,
+    hitRate: metrics.hitRate,
+    cacheSize: actualSize, // Actual number of keys in Redis
+    hits: metrics.hits,
+    misses: metrics.misses,
+    sets: metrics.sets,
+    totalRequests: metrics.totalRequests,
+    status: "UP",
   };
 };

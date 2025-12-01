@@ -1,6 +1,0 @@
-
-cache frontend + backend
-clean code
-
-
-guest hiện tại reload 1 lần bị ratelimit luôn ? chặt quá?

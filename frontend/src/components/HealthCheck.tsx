@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle, CardFooter } from "@/components/ui/card";
+import { cache } from "@/utils/cache";
 
 interface CircuitBreakerStats {
   state: string;
@@ -67,6 +68,8 @@ export default function HealthCheck({ isAdmin = false, token }: HealthCheckProps
   const [autoRefresh, setAutoRefresh] = useState(true);
   const [lastUpdated, setLastUpdated] = useState<string | null>(null);
   const [viewMode, setViewMode] = useState<'basic' | 'full'>('basic');
+  const [frontendCache, setFrontendCache] = useState(cache.getMetrics());
+  const [frontendHitRate, setFrontendHitRate] = useState(cache.getHitRate());
   const timerRef = useRef<number | null>(null);
 
   const fetchHealth = async () => {
@@ -118,6 +121,12 @@ export default function HealthCheck({ isAdmin = false, token }: HealthCheckProps
     // initial fetch
     fetchHealth();
 
+    // Update frontend cache metrics every 2 seconds
+    const cacheInterval = window.setInterval(() => {
+      setFrontendCache(cache.getMetrics());
+      setFrontendHitRate(cache.getHitRate());
+    }, 2000);
+
     // auto-refresh with protection against rate limiting
     if (autoRefresh) {
       timerRef.current = window.setInterval(() => {
@@ -130,6 +139,7 @@ export default function HealthCheck({ isAdmin = false, token }: HealthCheckProps
 
     return () => {
       if (timerRef.current) window.clearInterval(timerRef.current);
+      clearInterval(cacheInterval);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [autoRefresh, viewMode]);
@@ -216,10 +226,31 @@ export default function HealthCheck({ isAdmin = false, token }: HealthCheckProps
                   <div className="p-3 border rounded">
                     <div className="flex items-center justify-between mb-2">
                       <div className="text-sm font-medium">Cache</div>
-                      <StatusPill status={data.checks?.cache?.hitRate ? 'OK' : 'N/A'} />
+                      <StatusPill status={frontendHitRate > 0 ? 'OK' : 'N/A'} />
                     </div>
-                    <div className="text-xs">Hit rate: {data.checks?.cache?.hitRate}</div>
-                    <div className="text-xs">Cache size: {data.checks?.cache?.cacheSize}</div>
+                    <div className="space-y-2">
+                      {/* Backend Redis Cache */}
+                      <div className="pb-2 border-b">
+                        <div className="text-xs font-semibold mb-1 text-blue-600">Backend (Redis)</div>
+                        <div className="text-xs">Hit rate: {data.checks?.cache?.hitRate || 'N/A'}</div>
+                        <div className="text-xs">Size: {data.checks?.cache?.cacheSize ?? 0} keys</div>
+                        <div className="text-xs grid grid-cols-3 gap-1">
+                          <span>Hits: {data.checks?.cache?.hits ?? 0}</span>
+                          <span>Miss: {data.checks?.cache?.misses ?? 0}</span>
+                          <span>Sets: {data.checks?.cache?.sets ?? 0}</span>
+                        </div>
+                      </div>
+                      {/* Frontend localStorage Cache */}
+                      <div>
+                        <div className="text-xs font-semibold mb-1 text-purple-600">Frontend (localStorage)</div>
+                        <div className="text-xs">Hit rate: {frontendHitRate.toFixed(1)}%</div>
+                        <div className="text-xs grid grid-cols-3 gap-1">
+                          <span>Hits: {frontendCache.hits}</span>
+                          <span>Miss: {frontendCache.misses}</span>
+                          <span>Sets: {frontendCache.sets}</span>
+                        </div>
+                      </div>
+                    </div>
                   </div>
                 </div>
 

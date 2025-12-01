@@ -9,6 +9,13 @@ const CACHE_TTL = {
   CITIES_ACTIVE: 3600, // 60 minutes - User-specific
 };
 
+// Cache metrics tracking
+const cacheMetrics = {
+  hits: 0,
+  misses: 0,
+  sets: 0,
+};
+
 /**
  * Cache-Aside Pattern Implementation
  * 1. Check cache first
@@ -36,14 +43,19 @@ const getCachedOrFetch = async (
     try {
       const cached = await redis.get(key);
       if (cached) {
-        console.log(`✅ Cache HIT: ${key}`);
+        cacheMetrics.hits++;
+        console.log(`Cache HIT: ${key}`);
         return JSON.parse(cached);
       }
-      console.log(`❌ Cache MISS: ${key}`);
+      cacheMetrics.misses++;
+      console.log(`Cache MISS: ${key}`);
     } catch (error) {
+      cacheMetrics.misses++;
       console.error(`Redis GET error for key ${key}:`, error.message);
       // Continue to fetch from database on cache error
     }
+  } else {
+    cacheMetrics.misses++;
   }
 
   // Cache miss or Redis unavailable - fetch from database (Cache-Aside Pattern: Step 2)
@@ -53,7 +65,8 @@ const getCachedOrFetch = async (
   if (isRedisAvailable() && data) {
     try {
       await redis.setex(key, ttl, JSON.stringify(data));
-      console.log(`💾 Cached: ${key} (TTL: ${ttl}s)`);
+      cacheMetrics.sets++;
+      console.log(`Cached: ${key} (TTL: ${ttl}s)`);
     } catch (error) {
       console.error(`Redis SET error for key ${key}:`, error.message);
       // Continue even if cache write fails
@@ -74,7 +87,7 @@ const invalidateCache = async (key) => {
   if (isRedisAvailable()) {
     try {
       await redis.del(key);
-      console.log(`🗑️  Cache invalidated: ${key}`);
+      console.log(`Cache invalidated: ${key}`);
     } catch (error) {
       console.error(`Redis DEL error for key ${key}:`, error.message);
     }
@@ -94,7 +107,7 @@ const invalidateCachePattern = async (pattern) => {
       if (keys.length > 0) {
         await redis.del(...keys);
         console.log(
-          `🗑️  Cache invalidated: ${keys.length} keys matching "${pattern}"`
+          `Cache invalidated: ${keys.length} keys matching "${pattern}"`
         );
       }
     } catch (error) {
@@ -118,7 +131,8 @@ const setCache = async (key, value, ttl = CACHE_TTL.WEATHER) => {
   if (isRedisAvailable()) {
     try {
       await redis.setex(key, ttl, JSON.stringify(value));
-      console.log(`💾 Cached: ${key} (TTL: ${ttl}s)`);
+      cacheMetrics.sets++;
+      console.log(`Cached: ${key} (TTL: ${ttl}s)`);
     } catch (error) {
       console.error(`Redis SET error for key ${key}:`, error.message);
     }
@@ -137,16 +151,59 @@ const getCache = async (key) => {
     try {
       const cached = await redis.get(key);
       if (cached) {
-        console.log(`✅ Cache HIT: ${key}`);
+        cacheMetrics.hits++;
+        console.log(`Cache HIT: ${key}`);
         return JSON.parse(cached);
       }
-      console.log(`❌ Cache MISS: ${key}`);
+      cacheMetrics.misses++;
+      console.log(`Cache MISS: ${key}`);
     } catch (error) {
+      cacheMetrics.misses++;
       console.error(`Redis GET error for key ${key}:`, error.message);
     }
+  } else {
+    cacheMetrics.misses++;
   }
 
   return null;
+};
+
+/**
+ * Get cache metrics
+ * @returns {Object} Cache metrics (hits, misses, sets, hitRate)
+ */
+const getCacheMetrics = () => {
+  const total = cacheMetrics.hits + cacheMetrics.misses;
+  const hitRate = total === 0 ? 0 : (cacheMetrics.hits / total) * 100;
+
+  return {
+    hits: cacheMetrics.hits,
+    misses: cacheMetrics.misses,
+    sets: cacheMetrics.sets,
+    totalRequests: total,
+    hitRate: hitRate.toFixed(1) + '%',
+  };
+};
+
+/**
+ * Get actual number of keys stored in Redis
+ * @returns {Promise<number>} Number of keys in Redis
+ */
+const getCacheSize = async () => {
+  const redis = getRedisClient();
+
+  if (!isRedisAvailable()) {
+    return 0;
+  }
+
+  try {
+    // Count all keys in Redis (use with caution in production with millions of keys)
+    const keys = await redis.keys('*');
+    return keys.length;
+  } catch (error) {
+    console.error('Redis DBSIZE error:', error.message);
+    return 0;
+  }
 };
 
 module.exports = {
@@ -156,4 +213,6 @@ module.exports = {
   invalidateCachePattern,
   setCache,
   getCache,
+  getCacheMetrics,
+  getCacheSize,
 };

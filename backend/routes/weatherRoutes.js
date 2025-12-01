@@ -22,22 +22,22 @@ router.post("/setAlert", authenticate, weatherController.setAlert);
 // Health check endpoints
 // Basic health - public endpoint (no auth required to avoid deadlock)
 router.get('/health', (req, res) => {
-	try {
-		const report = healthCheck.getBasicHealth();
-		res.status(report.statusCode).json(report.body);
-	} catch (error) {
-		res.status(503).json({
-			status: 'error',
-			message: 'Unable to retrieve system status',
-			timestamp: new Date().toISOString(),
-		});
-	}
+  try {
+    const report = healthCheck.getBasicHealth();
+    res.status(report.statusCode).json(report.body);
+  } catch (error) {
+    res.status(503).json({
+      status: 'error',
+      message: 'Unable to retrieve system status',
+      timestamp: new Date().toISOString(),
+    });
+  }
 });
 
 // Full health details for admin only
-router.get('/health/full', authenticate, requireAdmin, (req, res) => {
+router.get('/health/full', authenticate, requireAdmin, async (req, res) => {
   try {
-    const report = healthCheck.getFullHealth();
+    const report = await healthCheck.getFullHealth();
     res.status(report.statusCode).json(report.body);
   } catch (error) {
     res.status(503).json({

@@ -42,7 +42,7 @@ function getBasicHealth() {
  * Get full health report with detailed metrics for admin
  * Returns complete system information including circuit breakers, cache, uptime
  */
-function getFullHealth() {
+async function getFullHealth() {
   const uptime = process.uptime();
   const dbState = mongoose.connection.readyState;
   const dbStatus = dbState === 1 ? 'UP' : 'DOWN';
@@ -52,7 +52,7 @@ function getFullHealth() {
     : {};
 
   const cacheStats = typeof weatherService.getCacheStats === 'function'
-    ? weatherService.getCacheStats()
+    ? await weatherService.getCacheStats()
     : { hitRate: 'N/A', cacheSize: 0 };
 
   const checks = {
