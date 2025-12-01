@@ -68,25 +68,6 @@ const alertLimiter = rateLimit({
   }
 });
 
-// Guest-specific limiter for weather endpoints: 100 requests per 15 minutes per IP
-// Still encourages registration but allows reasonable guest usage
-const guestWeatherLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000, // 15 minutes
-  max: 100, // 100 requests per 15 minutes (allows ~12 page reloads)
-  standardHeaders: true,
-  legacyHeaders: true,
-  skip: (req) => {
-    // Skip for authenticated users - only apply to guests
-    return req.user !== undefined && req.user !== null;
-  },
-  handler: (req, res) => {
-    res.status(429).json({
-      error: 'Too many requests. Please wait a moment or login for higher limits.',
-      retryAfter: '15 minutes'
-    });
-  }
-});
-
 // Auth-specific limiter: stricter limits to protect login/register endpoints.
 // Uses email (if provided) as the key so that multiple users behind the same IP
 // won't all get blocked when one account is under attack. Falls back to IP.
@@ -128,5 +109,4 @@ module.exports = {
   authenticatedLimiter,
   alertLimiter,
   authLimiter,
-  guestWeatherLimiter,
 };

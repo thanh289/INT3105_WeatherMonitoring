@@ -8,17 +8,12 @@ const retryAxios = axios.create({
 
 
 axiosRetry.default(retryAxios, {
-    retries: 3, // Total of 4 attempts 
+    retries: 2, // Total of 3 attempts (1 initial + 2 retries)
 
-    retryDelay: (retryCount, error) => {
-        // Use full jitter strategy for better retry
-        const baseDelay = Math.pow(2, retryCount) * 1000; // 1s, 2s, 4s, 8s
-        const maxDelay = baseDelay;
-
-        // Full jitter: random từ 0 đến maxDelay
-        const delay = Math.random() * maxDelay;
-
-        console.log(`[Retry ${retryCount}/3] Waiting ${delay.toFixed(0)}ms`);
+    retryDelay: (retryCount) => {
+        // Simple fixed 1 second delay - sufficient for small apps
+        const delay = 1000;
+        console.log(`[Retry ${retryCount}/2] Waiting ${delay}ms`);
         return delay;
     },
 
@@ -61,7 +56,7 @@ axiosRetry.default(retryAxios, {
 
     // After all retries
     onRetry: (retryCount, error, requestConfig) => {
-        if (retryCount === 3) {
+        if (retryCount === 2) {
             console.error('[Max Retries] Failed to fetch data');
         }
     },
@@ -69,56 +64,6 @@ axiosRetry.default(retryAxios, {
     shouldResetTimeout: true // Reset timeout between retries
 });
 
-
-/**
- * Retry configuration for different scenarios
- */
-const retryConfigs = {
-    // For critical API calls (weather data)
-    critical: {
-        retries: 5,
-        retryDelay: axiosRetry.exponentialDelay,
-        retryCondition: (error) => {
-            return axiosRetry.isNetworkOrIdempotentRequestError(error) ||
-                (error.response && [429, 503, 500, 502, 504].includes(error.response.status));
-        }
-    },
-
-    // For less critical calls (optional data)
-    standard: {
-        retries: 3,
-        retryDelay: axiosRetry.exponentialDelay,
-        retryCondition: axiosRetry.isNetworkOrIdempotentRequestError
-    },
-
-    // For non-critical calls 
-    minimal: {
-        retries: 1,
-        retryDelay: (retryCount) => 1000, // Fixed 1s delay
-        retryCondition: (error) => {
-            return error.code === 'ECONNABORTED' || error.code === 'ETIMEDOUT';
-        }
-    }
-};
-
-/**
- * Create axios instance with custom retry config
- * @param {string} configType - Type of retry config (critical/standard/minimal)
- * @returns {axios} Configured axios instance
- */
-function createRetryAxios(configType = 'standard') {
-    const instance = axios.create({
-        timeout: 10000,
-    });
-
-    const config = retryConfigs[configType] || retryConfigs.standard;
-    axiosRetry(instance, config);
-
-    return instance;
-}
-
 module.exports = {
-    retryAxios,           // Default configured axios
-    createRetryAxios,     // Factory for custom configs
-    retryConfigs          // Available configurations
+    retryAxios,           // Default configured axios with retry
 };

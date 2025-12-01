@@ -13,23 +13,14 @@ const mailID = process.env.MAIL_ID;
 const weatherCircuitBreaker = createCircuitBreaker(fetchWeatherDataCore, {
   name: "OpenWeatherMapAPI",
   timeout: 15000,
-  volumeThreshold: 10,  // Increased from 3 to 10 to handle traffic spikes
+  volumeThreshold: 5,  // Need 5 requests in 60s window before circuit can open
   errorThresholdPercentage: 70,
-});
-
-const emailCircuitBreaker = createCircuitBreaker(sendEmailCore, {
-  timeout: 10000,
-  errorThresholdPercentage: 60,
-  resetTimeout: 60000,
-  rollingCountTimeout: 120000,
-  volumeThreshold: 5,  // Increased from 2 to 5
-  name: "EmailService",
 });
 
 const weatherAPICircuitBreaker = createCircuitBreaker(fetchWeatherAPICore, {
   name: "WeatherAPIService",
   timeout: 15000,
-  volumeThreshold: 10,  // Increased from 3 to 10
+  volumeThreshold: 5,  // Need 5 requests in 60s window before circuit can open
   errorThresholdPercentage: 70,
 });
 
@@ -183,14 +174,14 @@ exports.fetchWeatherData = async (city) => {
 };
 
 /**
- * @description Core function to send email
- * will be wrapped by circuit breaker
+ * @description Send email with error handling and logging
  */
-async function sendEmailCore(mailOptions) {
+async function sendEmail(mailOptions) {
   console.log(`Sending email to: ${mailOptions.to}`);
 
   if (!mailID || mailID === "") {
-    throw new Error("EMAIL_NOT_CONFIGURED");
+    console.warn("Email not configured - alert will be logged only");
+    return { response: "Email disabled" };
   }
 
   try {
@@ -199,26 +190,8 @@ async function sendEmailCore(mailOptions) {
     return info;
   } catch (error) {
     console.error(`Failed to send email: ${error.message}`);
-    throw error;
-  }
-}
-
-/**
- * @description Send email with circuit breaker protection
- */
-async function sendEmailWithCB(mailOptions) {
-  try {
-    return await emailCircuitBreaker.fire(mailOptions);
-  } catch (error) {
-    if (error.message === "EMAIL_NOT_CONFIGURED") {
-      console.warn("Email not configured");
-      return { response: "Email disabled" };
-    }
-    if (error.message && error.message.includes("Breaker is open")) {
-      console.error(`Circuit is OPEN for Email Service`);
-      return { response: "Email service temporarily unavailable" };
-    }
-    throw error;
+    // Don't throw - just log and continue, email is non-critical
+    return { response: "Email failed", error: error.message };
   }
 }
 
@@ -254,7 +227,7 @@ exports.checkAlertsAndNotify = async (city, temperature, userId = null) => {
       };
 
       try {
-        await sendEmailWithCB(mailOptions);
+        await sendEmail(mailOptions);
 
         // Delete the alert after successful email delivery
         await Alert.findByIdAndDelete(alert._id);
@@ -444,14 +417,6 @@ exports.getCircuitBreakerStats = () => {
           ? "HALF_OPEN"
           : "CLOSED",
       stats: weatherAPICircuitBreaker.stats,
-    },
-    emailService: {
-      state: emailCircuitBreaker.opened
-        ? "OPEN"
-        : emailCircuitBreaker.halfOpen
-          ? "HALF_OPEN"
-          : "CLOSED",
-      stats: emailCircuitBreaker.stats,
     },
   };
 };

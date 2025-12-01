@@ -78,10 +78,10 @@ export default function WeatherDashboard() {
       // Fetch immediately when cities change (no delay)
       fetchOtherCitiesData();
 
-      // Auto-refresh sidebar every 5 minutes (increased from 2 minutes)
+      // Auto-refresh sidebar every 10 minutes (reduced API calls)
       const intervalId = setInterval(() => {
         fetchOtherCitiesData();
-      }, 5 * 60 * 1000); // 5 minutes
+      }, 10 * 60 * 1000); // 10 minutes
 
       return () => {
         clearInterval(intervalId);
