@@ -24,7 +24,9 @@ import { WeatherData } from "@/types/weather";
 export default function WeatherDashboard() {
   const { user, token, logout, isAuthenticated, isGuest, refreshUser } = useAuth();
   const { toast } = useToast();
-  const [city, setCity] = useState("Hanoi");
+  const [city, setCity] = useState(() => {
+    return localStorage.getItem('selectedCity') || "Hanoi";
+  });
   const [tmp, setTmp] = useState("");
   const [isCelsius, setIsCelsius] = useState(true);
   const [weatherData, setWeatherData] = useState<WeatherData>();
@@ -39,6 +41,11 @@ export default function WeatherDashboard() {
   const [isCityManagementOpen, setIsCityManagementOpen] = useState(false);
   const [cities, setCities] = useState<City[]>([]);
   const [showLoginPrompt, setShowLoginPrompt] = useState(false);
+
+  // Save selected city to localStorage
+  useEffect(() => {
+    localStorage.setItem('selectedCity', city);
+  }, [city]);
 
   useEffect(() => {
     if (isAuthenticated && token) {

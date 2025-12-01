@@ -52,7 +52,9 @@ const authenticatedLimiter = rateLimit({
       retryAfter: '15 minutes'
     });
   }
-});// Alert-specific limiter: 10 requests per hour per IP
+});
+
+// Alert-specific limiter: 10 requests per hour per IP
 const alertLimiter = rateLimit({
   windowMs: 60 * 60 * 1000, // 1 hour
   max: 10,

@@ -1,5 +1,3 @@
-nút try again lúc rateLimit trong user
-cần xem lại các loại limit
 
 cache frontend + backend
 clean code
