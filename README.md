@@ -37,7 +37,6 @@ Dự án gốc: https://github.com/Deadrohan19/weather-monitoring
 * **Connection Pool Optimization** - Tăng số cổng kết nối tới database
 * **Quản Lý Thành Phố** - Có thể thêm bớt các city bên sidebar thay vì hardcode
 * **Quản Lý Người Dùng** - Xác thực bảo mật với danh sách thành phố cá nhân
-* **Atomic Operations** - Sử dụng MongoDB aggregation pipeline để tránh race conditions khi tính toán daily summaries
 
 ---
 
