@@ -146,6 +146,7 @@ async function fetchWeatherDataFromWeatherAPI(city) {
 
 /**
  * @description Fetch weather data with CB + retry + fallback to WeatherAPI.com
+ * Falls back to WeatherAPI if OpenWeatherMap CB is open or city not found
  */
 exports.fetchWeatherData = async (city) => {
   try {
@@ -164,11 +165,22 @@ exports.fetchWeatherData = async (city) => {
 
     return data;
   } catch (error) {
+    // If OpenWeatherMap CB is open, try WeatherAPI as fallback
     if (error.message && error.message.includes("Breaker is open")) {
-      // console.error(`Circuit is OPEN for OpenWeatherMap API`);
-      throw new Error("Service Unavailable (Circuit Open)");
+      console.log(
+        `[Fallback] OpenWeatherMap circuit is open, trying WeatherAPI.com...`
+      );
+      try {
+        return await fetchWeatherDataFromWeatherAPI(city);
+      } catch (fallbackError) {
+        // Both APIs failed
+        if (fallbackError.message && fallbackError.message.includes("Breaker is open")) {
+          throw new Error("All weather services temporarily unavailable. Please try again later.");
+        }
+        throw fallbackError;
+      }
     }
-    // Re=throw other error
+    // Re-throw other errors
     throw error;
   }
 };
