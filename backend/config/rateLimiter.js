@@ -1,18 +1,18 @@
 const rateLimit = require('express-rate-limit');
 const { ipKeyGenerator } = require('express-rate-limit');
 
-// General API limiter: 500 requests per 15 minutes per IP
-// Authenticated users will be allowed up to this amount (higher than guests)
+// General API limiter: 250 requests per 15 minutes per IP
 const generalLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
-  max: 500, // Generous limit for general API usage
+  max: 250, // Adjusted limit for guest users
   standardHeaders: true, // Return rate limit info in the `RateLimit-*` headers
-  legacyHeaders: true, // Return `X-RateLimit-*` headers
+  legacyHeaders: false, // Do not return `X-RateLimit-*` headers
   skip: (req) => {
-    // Skip health checks and authenticated users (they have separate limiter)
+    // Skip health checks, authenticated users, and auth routes
     const url = req.originalUrl || req.url;
     const path = req.path;
-    if (req.user) return true; // Skip - use authenticatedLimiter instead
+    if (req.user || path.startsWith('/auth')) return true; 
+
     return url.includes('/health') || path.includes('/health') ||
       url === '/api/health' || path === '/health';
   },
@@ -29,7 +29,7 @@ const authenticatedLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
   max: 1000, // Authenticated users get much higher limit
   standardHeaders: true,
-  legacyHeaders: true,
+  legacyHeaders: false,
   skip: (req) => {
     // Only apply to authenticated users
     const url = req.originalUrl || req.url;
@@ -59,7 +59,7 @@ const alertLimiter = rateLimit({
   windowMs: 60 * 60 * 1000, // 1 hour
   max: 10,
   standardHeaders: true,
-  legacyHeaders: true,
+  legacyHeaders: false,
   handler: (req, res) => {
     res.status(429).json({
       error: 'Too many requests from this IP, please try again later.',
@@ -75,7 +75,7 @@ const authLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
   max: 15, // Increased from 8 to 15 attempts per window
   standardHeaders: true,
-  legacyHeaders: true,
+  legacyHeaders: false,
   skip: (req) => {
     // Skip rate limiting for profile endpoint to avoid blocking after rate limit recovery
     return req.path === '/me' || req.originalUrl.includes('/me');
