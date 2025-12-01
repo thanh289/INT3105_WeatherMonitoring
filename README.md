@@ -65,7 +65,6 @@ Dự án gốc: https://github.com/Deadrohan19/weather-monitoring
 
 ### DevOps
 
-* **Containerization**: Hỗ trợ Docker
 * **Monitoring**: Health check endpoints
 * **Performance**: Redis metrics, Cache hit rate tracking
 * **Kiểm Thử Hiệu Năng**: **k6** (Performance & Load Testing)
