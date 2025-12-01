@@ -1,5 +1,6 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useState, useRef } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { cache, CacheTTL } from "@/utils/cache";
 import {
   Select,
   SelectContent,
@@ -43,8 +44,25 @@ export const WeatherVisualization: React.FC<WeatherVisualizationProps> = ({
   const { token } = useAuth();
   const [selectedMetric, setSelectedMetric] = useState("avgTemp");
   const [summaries, setSummaries] = useState<DailySummary[]>([]);
+  const [isFetching, setIsFetching] = useState(false); // Prevent duplicate requests
+  const hasFetched = useRef<string | null>(null); // Track what city has been fetched
 
   const fetchSummaries = async (city: string) => {
+    // Prevent duplicate requests while one is in-flight
+    if (isFetching) {
+      return;
+    }
+
+    // Check cache first
+    const cacheKey = `summaries:${city}`;
+    const cachedSummaries = cache.get<DailySummary[]>(cacheKey);
+    if (cachedSummaries) {
+      setSummaries(cachedSummaries);
+      hasFetched.current = city; // Mark as fetched
+      return;
+    }
+
+    setIsFetching(true);
     try {
       const headers: HeadersInit = {};
       if (token) {
@@ -59,12 +77,20 @@ export const WeatherVisualization: React.FC<WeatherVisualizationProps> = ({
       }
       const data = await response.json();
       setSummaries(data);
+
+      // Cache the summaries
+      cache.set(cacheKey, data, CacheTTL.SUMMARIES);
     } catch (error) {
       console.error("Error fetching daily summaries:", error);
+    } finally {
+      setIsFetching(false);
     }
   };
 
   useEffect(() => {
+    // Skip if already fetched this city (StrictMode guard)
+    if (hasFetched.current === city) return;
+
     if (token) {
       fetchSummaries(city);
     }

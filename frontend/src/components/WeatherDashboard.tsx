@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { Search, X, Settings, LogOut, User, Lock } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
 import { Button } from "@/components/ui/button";
@@ -44,6 +44,8 @@ export default function WeatherDashboard() {
   const [isCityManagementOpen, setIsCityManagementOpen] = useState(false);
   const [cities, setCities] = useState<City[]>([]);
   const [showLoginPrompt, setShowLoginPrompt] = useState(false);
+  const [isFetchingCities, setIsFetchingCities] = useState(false); // Prevent duplicate city fetch
+  const hasFetchedCities = useRef(false); // Track if cities already fetched (StrictMode guard)
 
   // Save selected city to localStorage
   useEffect(() => {
@@ -51,15 +53,24 @@ export default function WeatherDashboard() {
   }, [city]);
 
   useEffect(() => {
+    if (hasFetchedCities.current) return; // Skip if already fetched (StrictMode guard)
+
     if (isAuthenticated && token) {
+      hasFetchedCities.current = true;
       fetchActiveCities();
     } else if (isGuest) {
+      hasFetchedCities.current = true;
       // Clear authenticated cities immediately when switching to guest mode
       setCities([]);
       fetchGuestCities();
       // Hide health check when logged out
       setShowHealth(false);
     }
+
+    // Reset flag when auth state changes (cleanup function)
+    return () => {
+      hasFetchedCities.current = false;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [token, isAuthenticated, isGuest]);
 
@@ -94,6 +105,12 @@ export default function WeatherDashboard() {
   }, [cities]);
 
   const fetchGuestCities = async () => {
+    // Prevent duplicate requests
+    if (isFetchingCities) {
+      console.log("⏳ Guest cities fetch already in progress, skipping...");
+      return;
+    }
+
     // Check cache first
     const cacheKey = "cities:guest";
     const cachedCities = cache.get<City[]>(cacheKey);
@@ -103,6 +120,7 @@ export default function WeatherDashboard() {
       return;
     }
 
+    setIsFetchingCities(true);
     try {
       const response = await fetch(
         `${import.meta.env.VITE_API_BASE_URL}/api/guest/cities`
@@ -129,6 +147,8 @@ export default function WeatherDashboard() {
       ];
       setCities(defaultCities);
       setIsLoading(false);
+    } finally {
+      setIsFetchingCities(false);
     }
   };
 
@@ -262,6 +282,12 @@ export default function WeatherDashboard() {
   };
 
   const fetchActiveCities = async () => {
+    // Prevent duplicate requests while one is in-flight
+    if (isFetchingCities) {
+      console.log("⏳ Cities fetch already in progress, skipping...");
+      return;
+    }
+
     // Clear guest cities immediately when fetching authenticated cities
     setCities([]);
 
@@ -274,6 +300,7 @@ export default function WeatherDashboard() {
       return;
     }
 
+    setIsFetchingCities(true);
     try {
       const headers: HeadersInit = {};
       if (token) {
@@ -317,6 +344,8 @@ export default function WeatherDashboard() {
       console.error("Error fetching cities:", error);
       setError("Failed to fetch cities from server");
       setIsLoading(false);
+    } finally {
+      setIsFetchingCities(false);
     }
   };
 
