@@ -1,76 +1,37 @@
 const CircuitBreaker = require('opossum');
 
-
 const defaultOptions = {
-    timeout: 10000,                    // 10 seconds - if API doesn't respond, fail
-    errorThresholdPercentage: 70,      // Open circuit if 70% of requests fail
-    resetTimeout: 30000,               // After 30s, try again (half-open)
-    rollingCountTimeout: 60000,        // Look at last 60 seconds of data
-    rollingCountBuckets: 10,           // Divide 60s into 10 buckets (6s each)
-    volumeThreshold: 5,                // Need at least 5 requests in window before opening
+    timeout: 10000,
+    errorThresholdPercentage: 70,
+    resetTimeout: 30000,
+    rollingCountTimeout: 60000,
+    rollingCountBuckets: 10,
+    volumeThreshold: 5,
     name: 'defaultCircuit'
 };
 
-
 const breakers = new Set();
-/**
- * Create a circuit breaker for a specific function
- * @param {Function} asyncFunction - The async function to protect
- * @param {Object} options - Circuit breaker options (optional)
- * @returns {CircuitBreaker} Configured circuit breaker
- * FIX memory leak
- */
 function createCircuitBreaker(asyncFunction, options = {}) {
     const config = { ...defaultOptions, ...options };
     const breaker = new CircuitBreaker(asyncFunction, config);
 
-    // Event listeners for monitoring
     const listeners = {
-        open: () => {
-            console.error(`Circuit Breaker OPENED: ${config.name}`);
-        },
-        halfOpen: () => {
-            console.warn(`Circuit Breaker HALF-OPEN: ${config.name}`);
-        },
-        close: () => {
-            console.log(`Circuit Breaker CLOSED: ${config.name}`);
-        },
-        timeout: () => {
-            console.error(`Circuit Breaker TIMEOUT: ${config.name}`);
-        },
-        reject: () => {
-            // console.error(`Circuit Breaker REJECTED: ${config.name}`);
-        },
-        success: () => {
-            // console.log(`Circuit Breaker SUCCESS: ${config.name}`);
-        },
-        failure: (error) => {
-            // console.error(`Circuit Breaker FAILURE: ${config.name} - ${error.message}`);
-        }
+        open: () => console.error(`Circuit Breaker OPENED: ${config.name}`),
+        halfOpen: () => console.warn(`Circuit Breaker HALF-OPEN: ${config.name}`),
+        close: () => console.log(`Circuit Breaker CLOSED: ${config.name}`),
+        timeout: () => console.error(`Circuit Breaker TIMEOUT: ${config.name}`),
     };
 
 
-    Object.entries(listeners).forEach(([event, handler]) => {
-        breaker.on(event, handler);
-    });
+    Object.entries(listeners).forEach(([event, handler]) => breaker.on(event, handler));
 
-    // Add cleanup method
     breaker.cleanup = () => {
-        Object.entries(listeners).forEach(([event, handler]) => {
-            breaker.removeListener(event, handler);
-        });
+        Object.entries(listeners).forEach(([event, handler]) => breaker.removeListener(event, handler));
     };
 
     breakers.add(breaker);
     return breaker;
 }
-
-
-/**
- * Get circuit breaker statistics
- * @param {CircuitBreaker} breaker - The circuit breaker instance
- * @returns {Object} Statistics object
- */
 function getStats(breaker) {
     const stats = breaker.stats;
     return {

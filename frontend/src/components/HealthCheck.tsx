@@ -26,6 +26,11 @@ interface HealthCheckData {
     cache?: {
       hitRate?: string;
       cacheSize?: number;
+      hits?: number;
+      misses?: number;
+      sets?: number;
+      totalRequests?: number;
+      status?: string;
     };
     circuitBreakers?: {
       [key: string]: CircuitBreakerStats;
