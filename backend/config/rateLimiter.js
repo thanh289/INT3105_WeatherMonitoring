@@ -1,11 +1,11 @@
 const rateLimit = require('express-rate-limit');
 const { ipKeyGenerator } = require('express-rate-limit');
 
-// General API limiter: 200 requests per 15 minutes per IP
+// General API limiter: 500 requests per 15 minutes per IP
 // Authenticated users will be allowed up to this amount (higher than guests)
 const generalLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
-  max: 200, // increased to provide stronger incentive for authentication
+  max: 500, // Generous limit for general API usage
   standardHeaders: true, // Return rate limit info in the `RateLimit-*` headers
   legacyHeaders: true, // Return `X-RateLimit-*` headers
   skip: (req) => {
@@ -24,10 +24,10 @@ const generalLimiter = rateLimit({
   }
 });
 
-// Authenticated users limiter: 500 requests per 15 minutes (5x more than guests)
+// Authenticated users limiter: 1000 requests per 15 minutes
 const authenticatedLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
-  max: 500, // Authenticated users get higher limit
+  max: 1000, // Authenticated users get much higher limit
   standardHeaders: true,
   legacyHeaders: true,
   skip: (req) => {
@@ -66,11 +66,11 @@ const alertLimiter = rateLimit({
   }
 });
 
-// Guest-specific limiter for weather endpoints: 20 requests per 10 minutes per IP
-// Much stricter than authenticated limits to encourage registration
+// Guest-specific limiter for weather endpoints: 100 requests per 15 minutes per IP
+// Still encourages registration but allows reasonable guest usage
 const guestWeatherLimiter = rateLimit({
-  windowMs: 10 * 60 * 1000, // 10 minutes
-  max: 20, // 20 requests per 10 minutes
+  windowMs: 15 * 60 * 1000, // 15 minutes
+  max: 100, // 100 requests per 15 minutes (allows ~12 page reloads)
   standardHeaders: true,
   legacyHeaders: true,
   skip: (req) => {
@@ -80,7 +80,7 @@ const guestWeatherLimiter = rateLimit({
   handler: (req, res) => {
     res.status(429).json({
       error: 'Too many requests. Please wait a moment or login for higher limits.',
-      retryAfter: '10 minutes'
+      retryAfter: '15 minutes'
     });
   }
 });

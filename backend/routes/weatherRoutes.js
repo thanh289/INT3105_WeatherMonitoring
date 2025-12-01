@@ -5,14 +5,13 @@ const weatherService = require("../services/weatherService");
 const mongoose = require("mongoose");
 const healthCheck = require("../config/healthCheck");
 const { authenticate, optionalAuth, requireAdmin } = require("../middleware/auth");
-const { guestWeatherLimiter } = require("../config/rateLimiter");
 
 // Weather data routes - allow guest access with optional auth
-// Apply guest-specific rate limiter (50 req/10min for guests, unlimited for authenticated)
-// Ensure optionalAuth runs before guest limiter so authenticated requests are recognized
-router.get("/weather/:city", optionalAuth, guestWeatherLimiter, weatherController.getCurrentWeather);
-router.get("/summary/:city", optionalAuth, guestWeatherLimiter, weatherController.getDailySummary);
-router.get("/summaries/:city", optionalAuth, guestWeatherLimiter, weatherController.getSummaries);
+// Rate limiting handled by generalLimiter (500 req/15min for guests)
+// and authenticatedLimiter (1000 req/15min for authenticated users)
+router.get("/weather/:city", optionalAuth, weatherController.getCurrentWeather);
+router.get("/summary/:city", optionalAuth, weatherController.getDailySummary);
+router.get("/summaries/:city", optionalAuth, weatherController.getSummaries);
 
 // Public route for default cities (guest mode)
 router.get("/guest/cities", weatherController.getGuestCities);

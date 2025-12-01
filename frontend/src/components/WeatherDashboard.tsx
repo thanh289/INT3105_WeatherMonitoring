@@ -45,6 +45,8 @@ export default function WeatherDashboard() {
     if (isAuthenticated && token) {
       fetchActiveCities();
     } else if (isGuest) {
+      // Clear authenticated cities immediately when switching to guest mode
+      setCities([]);
       fetchGuestCities();
       // Hide health check when logged out
       setShowHealth(false);
@@ -200,6 +202,9 @@ export default function WeatherDashboard() {
   };
 
   const fetchActiveCities = async () => {
+    // Clear guest cities immediately when fetching authenticated cities
+    setCities([]);
+
     try {
       const headers: HeadersInit = {};
       if (token) {
