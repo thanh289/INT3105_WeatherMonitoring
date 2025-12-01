@@ -1,6 +1,7 @@
 const cron = require("node-cron");
 const weatherService = require("../services/weatherService");
 const City = require("../models/City");
+const { invalidateCache } = require("../config/cacheManager");
 
 const setupCronJobs = () => {
   // Reduce frequency to every 15 minutes to stay within common free-tier API quotas.
@@ -23,10 +24,7 @@ const setupCronJobs = () => {
       ];
 
       // Combine user cities and guest cities, then get unique names
-      const allCityNames = [
-        ...activeCities.map(c => c.name),
-        ...guestCities
-      ];
+      const allCityNames = [...activeCities.map((c) => c.name), ...guestCities];
       const uniqueCities = [...new Set(allCityNames)];
 
       // Execute all city fetches in parallel using Promise.allSettled
@@ -36,6 +34,14 @@ const setupCronJobs = () => {
           weatherService.calculateDailySummary(cityName, null)
         )
       );
+
+      // Invalidate cache for updated cities
+      const today = new Date().toISOString().split("T")[0];
+      for (const cityName of uniqueCities) {
+        const normalizedCity = cityName.toLowerCase().trim();
+        await invalidateCache(`summary:${normalizedCity}:${today}`);
+        await invalidateCache(`summaries:${normalizedCity}`);
+      }
 
       // Count successes and failures
       const successfulCount = results.filter(
@@ -48,7 +54,9 @@ const setupCronJobs = () => {
       // Only log if there are failures
       if (failedCount > 0) {
         const failedCities = results
-          .map((result, index) => result.status === "rejected" ? uniqueCities[index] : null)
+          .map((result, index) =>
+            result.status === "rejected" ? uniqueCities[index] : null
+          )
           .filter(Boolean);
         console.error(`Weather fetch failed for: ${failedCities.join(", ")}`);
       }

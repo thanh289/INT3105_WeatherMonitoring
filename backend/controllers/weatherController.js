@@ -2,6 +2,7 @@ const weatherService = require("../services/weatherService");
 const DailySummary = require("../models/DailySummary");
 const Alert = require("../models/Alert");
 const { getVietnamDate, normalizeCityName } = require("../utils/utils");
+const { getCachedOrFetch, CACHE_TTL } = require("../config/cacheManager");
 
 /**
  * @description Fetches the current weather data for a specific city
@@ -38,13 +39,22 @@ exports.getDailySummary = async (req, res) => {
   try {
     const normalizedCity = normalizeCityName(req.params.city);
     const today = getVietnamDate();
+    const cacheKey = `summary:${normalizedCity}:${today}`; // Shared cache key
 
-    // Return shared summary (userId = null) - same data for all users
-    const summary = await DailySummary.findOne({
-      city: normalizedCity,
-      date: today,
-      userId: null,
-    });
+    // Use Cache-Aside Pattern for shared data
+    const summary = await getCachedOrFetch(
+      cacheKey,
+      async () => {
+        // Return shared summary (userId = null) - same data for all users
+        return await DailySummary.findOne({
+          city: normalizedCity,
+          date: today,
+          userId: null,
+        });
+      },
+      CACHE_TTL.SUMMARY_TODAY // 10 minutes TTL for today's summary
+    );
+
     res.json(summary);
   } catch (error) {
     res.status(500).json({ error: "Failed to fetch daily summary" });
@@ -61,12 +71,23 @@ exports.getDailySummary = async (req, res) => {
 exports.getSummaries = async (req, res) => {
   try {
     const normalizedCity = normalizeCityName(req.params.city);
+    const cacheKey = `summaries:${normalizedCity}`; // Shared cache key
 
-    // Return shared summaries (userId = null) - same data for all users
-    const summaries = await DailySummary.find({
-      city: normalizedCity,
-      userId: null,
-    });
+    // Use Cache-Aside Pattern for shared historical data
+    const summaries = await getCachedOrFetch(
+      cacheKey,
+      async () => {
+        // Return shared summaries (userId = null) - same data for all users
+        return await DailySummary.find({
+          city: normalizedCity,
+          userId: null,
+        })
+          .sort({ date: -1 })
+          .limit(30); // Last 30 days
+      },
+      CACHE_TTL.SUMMARIES_HISTORY // 30 minutes TTL for historical data
+    );
+
     res.json(summaries);
   } catch (error) {
     res.status(500).json({ error: "Failed to fetch summaries" });

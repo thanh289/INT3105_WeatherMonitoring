@@ -5,6 +5,11 @@ const transporter = require("../utils/nodemailer");
 const { getVietnamDate } = require("../utils/utils");
 const { createCircuitBreaker } = require("../config/circuitBreaker");
 const { retryAxios } = require("../config/retryConfig");
+const {
+  getCachedOrFetch,
+  invalidateCache,
+  CACHE_TTL,
+} = require("../config/cacheManager");
 
 const API_KEY = process.env.OPENWEATHERMAP_API_KEY;
 const WEATHERAPI_KEY = process.env.WEATHERAPI_KEY;
@@ -13,14 +18,14 @@ const mailID = process.env.MAIL_ID;
 const weatherCircuitBreaker = createCircuitBreaker(fetchWeatherDataCore, {
   name: "OpenWeatherMapAPI",
   timeout: 15000,
-  volumeThreshold: 5,  // Need 5 requests in 60s window before circuit can open
+  volumeThreshold: 5, // Need 5 requests in 60s window before circuit can open
   errorThresholdPercentage: 70,
 });
 
 const weatherAPICircuitBreaker = createCircuitBreaker(fetchWeatherAPICore, {
   name: "WeatherAPIService",
   timeout: 15000,
-  volumeThreshold: 5,  // Need 5 requests in 60s window before circuit can open
+  volumeThreshold: 5, // Need 5 requests in 60s window before circuit can open
   errorThresholdPercentage: 70,
 });
 
@@ -145,44 +150,62 @@ async function fetchWeatherDataFromWeatherAPI(city) {
 }
 
 /**
- * @description Fetch weather data with CB + retry + fallback to WeatherAPI.com
+ * @description Fetch weather data with cache, CB + retry + fallback to WeatherAPI.com
+ * Uses Cache-Aside Pattern: Check cache first, then fetch and cache
  * Falls back to WeatherAPI if OpenWeatherMap CB is open or city not found
  */
 exports.fetchWeatherData = async (city) => {
-  try {
-    const data = await weatherCircuitBreaker.fire(city);
+  // Normalize city name for consistent cache keys
+  const normalizedCity = city.toLowerCase().trim();
+  const cacheKey = `weather:${normalizedCity}`;
 
-    if (data?.error === "CITY_NOT_FOUND") {
-      // Try fallback to WeatherAPI.com
-      console.log(
-        `[Fallback] OpenWeatherMap didn't find "${city}", trying WeatherAPI.com...`
-      );
-      return await fetchWeatherDataFromWeatherAPI(city);
-    }
-    if (data?.error === "INVALID_API_KEY") {
-      throw new Error("Invalid API key");
-    }
-
-    return data;
-  } catch (error) {
-    // If OpenWeatherMap CB is open, try WeatherAPI as fallback
-    if (error.message && error.message.includes("Breaker is open")) {
-      console.log(
-        `[Fallback] OpenWeatherMap circuit is open, trying WeatherAPI.com...`
-      );
+  // Use Cache-Aside Pattern
+  return await getCachedOrFetch(
+    cacheKey,
+    async () => {
+      // Cache miss - fetch from API
       try {
-        return await fetchWeatherDataFromWeatherAPI(city);
-      } catch (fallbackError) {
-        // Both APIs failed
-        if (fallbackError.message && fallbackError.message.includes("Breaker is open")) {
-          throw new Error("All weather services temporarily unavailable. Please try again later.");
+        const data = await weatherCircuitBreaker.fire(city);
+
+        if (data?.error === "CITY_NOT_FOUND") {
+          // Try fallback to WeatherAPI.com
+          console.log(
+            `[Fallback] OpenWeatherMap didn't find "${city}", trying WeatherAPI.com...`
+          );
+          return await fetchWeatherDataFromWeatherAPI(city);
         }
-        throw fallbackError;
+        if (data?.error === "INVALID_API_KEY") {
+          throw new Error("Invalid API key");
+        }
+
+        return data;
+      } catch (error) {
+        // If OpenWeatherMap CB is open, try WeatherAPI as fallback
+        if (error.message && error.message.includes("Breaker is open")) {
+          console.log(
+            `[Fallback] OpenWeatherMap circuit is open, trying WeatherAPI.com...`
+          );
+          try {
+            return await fetchWeatherDataFromWeatherAPI(city);
+          } catch (fallbackError) {
+            // Both APIs failed
+            if (
+              fallbackError.message &&
+              fallbackError.message.includes("Breaker is open")
+            ) {
+              throw new Error(
+                "All weather services temporarily unavailable. Please try again later."
+              );
+            }
+            throw fallbackError;
+          }
+        }
+        // Re-throw other errors
+        throw error;
       }
-    }
-    // Re-throw other errors
-    throw error;
-  }
+    },
+    CACHE_TTL.WEATHER // 5 minutes TTL for shared weather data
+  );
 };
 
 /**
@@ -401,7 +424,8 @@ exports.calculateDailySummary = async (city, userId = null) => {
     }
 
     console.log(
-      `Updated summary for ${city} (${result?.dataPointsCount || 0
+      `Updated summary for ${city} (${
+        result?.dataPointsCount || 0
       } data points)`
     );
   } catch (error) {
@@ -418,16 +442,16 @@ exports.getCircuitBreakerStats = () => {
       state: weatherCircuitBreaker.opened
         ? "OPEN"
         : weatherCircuitBreaker.halfOpen
-          ? "HALF_OPEN"
-          : "CLOSED",
+        ? "HALF_OPEN"
+        : "CLOSED",
       stats: weatherCircuitBreaker.stats,
     },
     weatherAPI: {
       state: weatherAPICircuitBreaker.opened
         ? "OPEN"
         : weatherAPICircuitBreaker.halfOpen
-          ? "HALF_OPEN"
-          : "CLOSED",
+        ? "HALF_OPEN"
+        : "CLOSED",
       stats: weatherAPICircuitBreaker.stats,
     },
   };
