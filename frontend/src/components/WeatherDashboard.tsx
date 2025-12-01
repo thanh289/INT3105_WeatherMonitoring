@@ -225,7 +225,7 @@ export default function WeatherDashboard() {
         const retryAfter = response.headers.get('Retry-After');
         const waitTime = retryAfter ? `${retryAfter} seconds` : '15 minutes';
         toast({
-          title: "⚠️ Rate Limit Reached",
+          title: "Rate Limit Reached",
           description: `Too many requests. Please wait ${waitTime} before trying again. Logging you out...`,
           variant: "destructive",
         });
