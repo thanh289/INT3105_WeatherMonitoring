@@ -20,7 +20,7 @@ import { cache, CacheTTL } from "@/utils/cache";
 
 import moment from "moment";
 import { City } from "@/types/city";
-import { WeatherData } from "@/types/weather";
+import { WeatherData, DailySummary as DailySummaryType } from "@/types/weather";
 
 export default function WeatherDashboard() {
   const { user, token, logout, isAuthenticated, isGuest, refreshUser } =
@@ -32,7 +32,7 @@ export default function WeatherDashboard() {
   const [tmp, setTmp] = useState("");
   const [isCelsius, setIsCelsius] = useState(true);
   const [weatherData, setWeatherData] = useState<WeatherData>();
-  const [dailySummary, setDailySummary] = useState<any>(null);
+  const [dailySummary, setDailySummary] = useState<DailySummaryType | null>(null);
   const [otherCitiesData, setOtherCitiesData] = useState<WeatherData[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false); // For city switching
@@ -259,7 +259,7 @@ export default function WeatherDashboard() {
   const fetchDailySummary = async (city: string) => {
     // Check cache first
     const cacheKey = `summary:${city}`;
-    const cachedSummary = cache.get(cacheKey);
+    const cachedSummary = cache.get<DailySummaryType>(cacheKey);
     if (cachedSummary) {
       setDailySummary(cachedSummary);
       return;
