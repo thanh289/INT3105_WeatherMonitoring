@@ -2,6 +2,7 @@ const cron = require("node-cron");
 const weatherService = require("../services/weatherService");
 const City = require("../models/City");
 const { invalidateCache } = require("../config/cacheManager");
+const { getVietnamDateString, normalizeCityName } = require("./utils");
 
 const setupCronJobs = () => {
   // Reduce frequency to every 15 minutes to stay within common free-tier API quotas.
@@ -36,9 +37,9 @@ const setupCronJobs = () => {
       );
 
       // Invalidate cache for updated cities
-      const today = new Date().toISOString().split("T")[0];
+      const today = getVietnamDateString(); // Use consistent date string format
       for (const cityName of uniqueCities) {
-        const normalizedCity = cityName.toLowerCase().trim();
+        const normalizedCity = normalizeCityName(cityName); // Use same normalization as controller
         await invalidateCache(`summary:${normalizedCity}:${today}`);
         await invalidateCache(`summaries:${normalizedCity}`);
       }

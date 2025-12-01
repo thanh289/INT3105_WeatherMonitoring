@@ -31,4 +31,12 @@ const getVietnamDate = () => {
   return todayICT;
 };
 
-module.exports = { getVietnamDate, normalizeCityName };
+/**
+ * Get Vietnam date as YYYY-MM-DD string for consistent cache keys
+ */
+const getVietnamDateString = () => {
+  const date = getVietnamDate();
+  return date.toISOString().split("T")[0]; // Returns "YYYY-MM-DD"
+};
+
+module.exports = { getVietnamDate, getVietnamDateString, normalizeCityName };

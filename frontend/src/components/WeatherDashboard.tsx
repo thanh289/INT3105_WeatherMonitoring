@@ -13,24 +13,27 @@ import { WeatherVisualization } from "./Visualization";
 import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
 import AlertForm from "./AlertForm";
 import HealthCheck from "./HealthCheck";
+import CacheStats from "./CacheStats";
 import CityManagement from "./CityManagement";
 import AuthPage from "./AuthPage";
 import { useToast } from "@/hooks/use-toast";
+import { cache, CacheTTL } from "@/utils/cache";
 
 import moment from "moment";
 import { City } from "@/types/city";
 import { WeatherData } from "@/types/weather";
 
 export default function WeatherDashboard() {
-  const { user, token, logout, isAuthenticated, isGuest, refreshUser } = useAuth();
+  const { user, token, logout, isAuthenticated, isGuest, refreshUser } =
+    useAuth();
   const { toast } = useToast();
   const [city, setCity] = useState(() => {
-    return localStorage.getItem('selectedCity') || "Hanoi";
+    return localStorage.getItem("selectedCity") || "Hanoi";
   });
   const [tmp, setTmp] = useState("");
   const [isCelsius, setIsCelsius] = useState(true);
   const [weatherData, setWeatherData] = useState<WeatherData>();
-  const [dailySummary, setDailySummary] = useState(null);
+  const [dailySummary, setDailySummary] = useState<any>(null);
   const [otherCitiesData, setOtherCitiesData] = useState<WeatherData[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false); // For city switching
@@ -44,7 +47,7 @@ export default function WeatherDashboard() {
 
   // Save selected city to localStorage
   useEffect(() => {
-    localStorage.setItem('selectedCity', city);
+    localStorage.setItem("selectedCity", city);
   }, [city]);
 
   useEffect(() => {
@@ -91,6 +94,15 @@ export default function WeatherDashboard() {
   }, [cities]);
 
   const fetchGuestCities = async () => {
+    // Check cache first
+    const cacheKey = "cities:guest";
+    const cachedCities = cache.get<City[]>(cacheKey);
+    if (cachedCities) {
+      setCities(cachedCities);
+      setIsLoading(false);
+      return;
+    }
+
     try {
       const response = await fetch(
         `${import.meta.env.VITE_API_BASE_URL}/api/guest/cities`
@@ -100,21 +112,36 @@ export default function WeatherDashboard() {
       }
       const data = await response.json();
       setCities(data);
+
+      // Cache guest cities
+      cache.set(cacheKey, data, CacheTTL.CITIES);
+      setIsLoading(false);
     } catch (error) {
       console.error("Error fetching guest cities:", error);
       // Fallback to default cities if API fails
-      setCities([
+      const defaultCities = [
         { name: "Hanoi", isActive: true },
         { name: "Ho Chi Minh City", isActive: true },
         { name: "Chicago", isActive: true },
         { name: "New York", isActive: true },
         { name: "London", isActive: true },
         { name: "Tokyo", isActive: true },
-      ]);
+      ];
+      setCities(defaultCities);
+      setIsLoading(false);
     }
   };
 
   const fetchWeatherData = async (city: string, isInitialLoad = false) => {
+    // Check cache first
+    const cacheKey = `weather:${city}`;
+    const cachedWeather = cache.get<WeatherData>(cacheKey);
+    if (cachedWeather) {
+      setWeatherData(cachedWeather);
+      fetchDailySummary(city);
+      return cachedWeather;
+    }
+
     // Only show full-screen loading on initial load
     if (isInitialLoad) {
       setIsLoading(true);
@@ -144,8 +171,10 @@ export default function WeatherDashboard() {
           return;
         }
         if (response.status === 429) {
-          const retryAfter = response.headers.get('Retry-After');
-          const waitTime = retryAfter ? `${retryAfter} seconds` : 'a few minutes';
+          const retryAfter = response.headers.get("Retry-After");
+          const waitTime = retryAfter
+            ? `${retryAfter} seconds`
+            : "a few minutes";
           toast({
             title: "⚠️ Rate Limit Reached",
             description: `Too many requests. Please wait ${waitTime} before trying again. Logging you out...`,
@@ -159,7 +188,8 @@ export default function WeatherDashboard() {
         if (response.status === 503) {
           toast({
             title: "Service unavailable",
-            description: 'The system may be experiencing high load. Please try again later.',
+            description:
+              "The system may be experiencing high load. Please try again later.",
             variant: "destructive",
           });
           return;
@@ -174,6 +204,9 @@ export default function WeatherDashboard() {
       const data = await response.json();
       setWeatherData(data);
 
+      // Cache the weather data
+      cache.set(cacheKey, data, CacheTTL.WEATHER);
+
       // Always fetch daily summary to update it
       fetchDailySummary(city);
       // Don't fetch other cities here - it's already fetched once on cities change
@@ -181,7 +214,10 @@ export default function WeatherDashboard() {
       // Show toast for network errors
       toast({
         title: "Connection error",
-        description: error instanceof Error ? error.message : "Failed to connect to server. Please try again.",
+        description:
+          error instanceof Error
+            ? error.message
+            : "Failed to connect to server. Please try again.",
         variant: "destructive",
       });
       console.error("Error fetching weather data:", error);
@@ -195,6 +231,14 @@ export default function WeatherDashboard() {
   };
 
   const fetchDailySummary = async (city: string) => {
+    // Check cache first
+    const cacheKey = `summary:${city}`;
+    const cachedSummary = cache.get(cacheKey);
+    if (cachedSummary) {
+      setDailySummary(cachedSummary);
+      return;
+    }
+
     try {
       const headers: HeadersInit = {};
       if (token) {
@@ -209,6 +253,9 @@ export default function WeatherDashboard() {
       }
       const data = await response.json();
       setDailySummary(data);
+
+      // Cache the summary
+      cache.set(cacheKey, data, CacheTTL.SUMMARY);
     } catch (error) {
       console.error("Error fetching daily summary:", error);
     }
@@ -217,6 +264,15 @@ export default function WeatherDashboard() {
   const fetchActiveCities = async () => {
     // Clear guest cities immediately when fetching authenticated cities
     setCities([]);
+
+    // Check cache first
+    const cacheKey = `cities:active:${user?.id || "guest"}`;
+    const cachedCities = cache.get<City[]>(cacheKey);
+    if (cachedCities) {
+      setCities(cachedCities);
+      setIsLoading(false);
+      return;
+    }
 
     try {
       const headers: HeadersInit = {};
@@ -229,8 +285,8 @@ export default function WeatherDashboard() {
       );
 
       if (response.status === 429) {
-        const retryAfter = response.headers.get('Retry-After');
-        const waitTime = retryAfter ? `${retryAfter} seconds` : '15 minutes';
+        const retryAfter = response.headers.get("Retry-After");
+        const waitTime = retryAfter ? `${retryAfter} seconds` : "15 minutes";
         toast({
           title: "Rate Limit Reached",
           description: `Too many requests. Please wait ${waitTime} before trying again. Logging you out...`,
@@ -245,6 +301,9 @@ export default function WeatherDashboard() {
       if (!response.ok) throw new Error("Failed to fetch cities");
       const data = await response.json();
       setCities(data);
+
+      // Cache cities list
+      cache.set(cacheKey, data, CacheTTL.CITIES);
 
       // Refresh user info to update cityCount
       if (isAuthenticated) {
@@ -264,7 +323,7 @@ export default function WeatherDashboard() {
   const fetchOtherCitiesData = async () => {
     setIsSidebarLoading(true);
     let rateLimitDetected = false;
-    let retryAfterTime = '';
+    let retryAfterTime = "";
 
     try {
       const activeCityNames = cities.map((c) => c.name);
@@ -286,31 +345,36 @@ export default function WeatherDashboard() {
       for (let i = 0; i < activeCityNames.length; i += batchSize) {
         const batch = activeCityNames.slice(i, i + batchSize);
         const batchPromises = batch.map((cityName) =>
-          fetch(`${import.meta.env.VITE_API_BASE_URL}/api/weather/${cityName}`, {
-            headers,
-          })
+          fetch(
+            `${import.meta.env.VITE_API_BASE_URL}/api/weather/${cityName}`,
+            {
+              headers,
+            }
+          )
             .then(async (res) => {
               if (res.status === 429) {
                 rateLimitDetected = true;
-                const retryAfter = res.headers.get('Retry-After');
-                retryAfterTime = retryAfter ? `${retryAfter} seconds` : '15 minutes';
+                const retryAfter = res.headers.get("Retry-After");
+                retryAfterTime = retryAfter
+                  ? `${retryAfter} seconds`
+                  : "15 minutes";
                 console.warn(`Rate limited when fetching ${cityName}`);
                 return null;
               }
               if (!res.ok) return null;
               return res.json();
             })
-            .catch(err => {
+            .catch((err) => {
               console.error(`Failed to fetch ${cityName}:`, err);
               return null;
             })
         );
         const batchResults = await Promise.all(batchPromises);
-        results.push(...batchResults.filter(r => r !== null));
+        results.push(...batchResults.filter((r) => r !== null));
 
         // Reduced delay between batches from 400ms to 200ms for faster loading
         if (i + batchSize < activeCityNames.length) {
-          await new Promise(resolve => setTimeout(resolve, 200));
+          await new Promise((resolve) => setTimeout(resolve, 200));
         }
       }
 
@@ -529,7 +593,7 @@ export default function WeatherDashboard() {
             )}
           </Popover>
 
-          {isAuthenticated && user?.role === 'admin' && (
+          {isAuthenticated && user?.role === "admin" && (
             <Button
               variant="outline"
               className="ml-4"
@@ -565,8 +629,16 @@ export default function WeatherDashboard() {
         </div>
       </nav>
 
-      {showHealth && user?.role === 'admin' && (
-        <HealthCheck isAdmin={user?.role === 'admin'} token={token || undefined} />
+      {showHealth && user?.role === "admin" && (
+        <>
+          <HealthCheck
+            isAdmin={user?.role === "admin"}
+            token={token || undefined}
+          />
+          <div className="mt-4">
+            <CacheStats />
+          </div>
+        </>
       )}
 
       <main className="grid grid-cols-3 gap-4 relative">
@@ -632,7 +704,9 @@ export default function WeatherDashboard() {
           isLoading={isSidebarLoading}
         />
       </main>
-      {isAuthenticated && <WeatherVisualization city={city} isCelsius={isCelsius} />}
+      {isAuthenticated && (
+        <WeatherVisualization city={city} isCelsius={isCelsius} />
+      )}
 
       {/* Login Prompt Dialog */}
       {showLoginPrompt && (

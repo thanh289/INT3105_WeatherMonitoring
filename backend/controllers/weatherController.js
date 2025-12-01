@@ -1,7 +1,11 @@
 const weatherService = require("../services/weatherService");
 const DailySummary = require("../models/DailySummary");
 const Alert = require("../models/Alert");
-const { getVietnamDate, normalizeCityName } = require("../utils/utils");
+const {
+  getVietnamDate,
+  getVietnamDateString,
+  normalizeCityName,
+} = require("../utils/utils");
 const { getCachedOrFetch, CACHE_TTL } = require("../config/cacheManager");
 
 /**
@@ -38,8 +42,9 @@ exports.getCurrentWeather = async (req, res) => {
 exports.getDailySummary = async (req, res) => {
   try {
     const normalizedCity = normalizeCityName(req.params.city);
-    const today = getVietnamDate();
-    const cacheKey = `summary:${normalizedCity}:${today}`; // Shared cache key
+    const today = getVietnamDate(); // Keep Date object for DB query
+    const todayString = getVietnamDateString(); // Use string for cache key
+    const cacheKey = `summary:${normalizedCity}:${todayString}`; // Shared cache key with consistent date format
 
     // Use Cache-Aside Pattern for shared data
     const summary = await getCachedOrFetch(

@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Test Frontend Cache</title>
+    <style>
+      body {
+        font-family: Arial, sans-serif;
+        max-width: 800px;
+        margin: 50px auto;
+        padding: 20px;
+        background: #f5f5f5;
+      }
+      .container {
+        background: white;
+        padding: 30px;
+        border-radius: 10px;
+        box-shadow: 0 2px 10px rgba(0, 0, 0, 0.1);
+      }
+      button {
+        padding: 10px 20px;
+        margin: 5px;
+        border: none;
+        border-radius: 5px;
+        cursor: pointer;
+        font-size: 14px;
+      }
+      .btn-primary {
+        background: #3b82f6;
+        color: white;
+      }
+      .btn-success {
+        background: #10b981;
+        color: white;
+      }
+      .btn-danger {
+        background: #ef4444;
+        color: white;
+      }
+      .btn-info {
+        background: #8b5cf6;
+        color: white;
+      }
+      #output {
+        margin-top: 20px;
+        padding: 15px;
+        background: #1e293b;
+        color: #e2e8f0;
+        border-radius: 5px;
+        font-family: "Courier New", monospace;
+        font-size: 12px;
+        max-height: 400px;
+        overflow-y: auto;
+      }
+      .log-line {
+        margin: 5px 0;
+        padding: 5px;
+        border-left: 3px solid #64748b;
+        padding-left: 10px;
+      }
+      .success {
+        border-left-color: #10b981;
+      }
+      .error {
+        border-left-color: #ef4444;
+      }
+      .info {
+        border-left-color: #3b82f6;
+      }
+      h1 {
+        color: #1e293b;
+      }
+      h2 {
+        color: #475569;
+        font-size: 18px;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="container">
+      <h1>🧪 Test Frontend Cache System</h1>
+      <p>Mở Console (F12) để xem log chi tiết!</p>
+
+      <div>
+        <h2>Actions:</h2>
+        <button class="btn-primary" onclick="testCacheSet()">
+          💾 Set Cache
+        </button>
+        <button class="btn-success" onclick="testCacheGet()">
+          ✅ Get Cache
+        </button>
+        <button class="btn-danger" onclick="testCacheDelete()">
+          🗑️ Delete Cache
+        </button>
+        <button class="btn-info" onclick="showMetrics()">
+          📊 Show Metrics
+        </button>
+        <button class="btn-danger" onclick="clearAll()">🧹 Clear All</button>
+      </div>
+
+      <div id="output"></div>
+    </div>
+
+    <script type="module">
+      // Inline cache implementation for testing
+      class FrontendCache {
+        constructor() {
+          this.storage = localStorage;
+          this.prefix = "weather_cache_";
+          this.metrics = { hits: 0, misses: 0, sets: 0 };
+        }
+
+        get(key) {
+          try {
+            const fullKey = this.prefix + key;
+            const item = this.storage.getItem(fullKey);
+
+            if (!item) {
+              this.metrics.misses++;
+              console.log(
+                `❌ CACHE MISS: "${key}" - Không tìm thấy trong cache`
+              );
+              addLog(`❌ CACHE MISS: "${key}"`, "error");
+              return null;
+            }
+
+            const entry = JSON.parse(item);
+            const now = Date.now();
+
+            if (now - entry.timestamp > entry.ttl) {
+              const ageInMinutes = Math.round(
+                (now - entry.timestamp) / 1000 / 60
+              );
+              const ttlInMinutes = Math.round(entry.ttl / 1000 / 60);
+              this.storage.removeItem(fullKey);
+              this.metrics.misses++;
+              console.log(
+                `⏰ CACHE EXPIRED: "${key}" - Đã hết hạn (${ageInMinutes}/${ttlInMinutes} phút)`
+              );
+              addLog(
+                `⏰ CACHE EXPIRED: "${key}" (${ageInMinutes}/${ttlInMinutes} phút)`,
+                "error"
+              );
+              return null;
+            }
+
+            const remainingTime = Math.round(
+              (entry.ttl - (now - entry.timestamp)) / 1000
+            );
+            this.metrics.hits++;
+            console.log(
+              `✅ CACHE HIT: "${key}" - Còn ${remainingTime}s, Hit rate: ${this.getHitRate().toFixed(
+                1
+              )}%`
+            );
+            addLog(
+              `✅ CACHE HIT: "${key}" - Còn ${remainingTime}s, Hit rate: ${this.getHitRate().toFixed(
+                1
+              )}%`,
+              "success"
+            );
+            return entry.data;
+          } catch (error) {
+            console.error("❌ Cache get error:", error);
+            return null;
+          }
+        }
+
+        set(key, data, ttl = 5 * 60 * 1000) {
+          const fullKey = this.prefix + key;
+          const entry = {
+            data,
+            timestamp: Date.now(),
+            ttl,
+          };
+
+          try {
+            this.storage.setItem(fullKey, JSON.stringify(entry));
+            this.metrics.sets++;
+            const ttlInMinutes = Math.round(ttl / 1000 / 60);
+            const dataSize = new Blob([JSON.stringify(entry)]).size;
+            console.log(
+              `💾 CACHE SET: "${key}" - TTL: ${ttlInMinutes} phút, Kích thước: ${(
+                dataSize / 1024
+              ).toFixed(2)}KB`
+            );
+            addLog(
+              `💾 CACHE SET: "${key}" - TTL: ${ttlInMinutes} phút, Size: ${(
+                dataSize / 1024
+              ).toFixed(2)}KB`,
+              "info"
+            );
+          } catch (error) {
+            console.error("❌ Cache set error:", error);
+            addLog(`❌ Cache set error: ${error.message}`, "error");
+          }
+        }
+
+        delete(key) {
+          try {
+            const fullKey = this.prefix + key;
+            const existed = this.storage.getItem(fullKey) !== null;
+            this.storage.removeItem(fullKey);
+            if (existed) {
+              console.log(`🗑️ CACHE DELETE: "${key}" - Đã xóa cache`);
+              addLog(`🗑️ CACHE DELETE: "${key}"`, "info");
+            }
+          } catch (error) {
+            console.error("❌ Cache delete error:", error);
+          }
+        }
+
+        clear() {
+          try {
+            const keys = Object.keys(this.storage);
+            let count = 0;
+            keys.forEach((key) => {
+              if (key.startsWith(this.prefix)) {
+                this.storage.removeItem(key);
+                count++;
+              }
+            });
+            this.metrics = { hits: 0, misses: 0, sets: 0 };
+            console.log(`🧹 Cleared ${count} cache entries`);
+            addLog(`🧹 Cleared ${count} cache entries`, "info");
+          } catch (error) {
+            console.error("❌ Cache clear error:", error);
+          }
+        }
+
+        getMetrics() {
+          return { ...this.metrics };
+        }
+
+        getHitRate() {
+          const total = this.metrics.hits + this.metrics.misses;
+          return total === 0 ? 0 : (this.metrics.hits / total) * 100;
+        }
+      }
+
+      // Create cache instance
+      window.cache = new FrontendCache();
+
+      // Helper to add log to UI
+      window.addLog = function (message, type = "info") {
+        const output = document.getElementById("output");
+        const logLine = document.createElement("div");
+        logLine.className = `log-line ${type}`;
+        logLine.textContent = `[${new Date().toLocaleTimeString()}] ${message}`;
+        output.appendChild(logLine);
+        output.scrollTop = output.scrollHeight;
+      };
+
+      // Test functions
+      window.testCacheSet = function () {
+        const testData = {
+          city: "Hanoi",
+          temp: 25,
+          weather: "Sunny",
+          timestamp: new Date().toISOString(),
+        };
+        cache.set("weather:Hanoi", testData, 5 * 60 * 1000); // 5 minutes
+      };
+
+      window.testCacheGet = function () {
+        const data = cache.get("weather:Hanoi");
+        if (data) {
+          addLog(`Data: ${JSON.stringify(data)}`, "success");
+        }
+      };
+
+      window.testCacheDelete = function () {
+        cache.delete("weather:Hanoi");
+      };
+
+      window.showMetrics = function () {
+        const metrics = cache.getMetrics();
+        const hitRate = cache.getHitRate();
+        console.log("📊 Cache Metrics:", metrics);
+        addLog(
+          `📊 Hits: ${metrics.hits}, Misses: ${metrics.misses}, Sets: ${
+            metrics.sets
+          }, Hit Rate: ${hitRate.toFixed(1)}%`,
+          "info"
+        );
+      };
+
+      window.clearAll = function () {
+        cache.clear();
+      };
+
+      // Initial log
+      addLog("🚀 Cache system initialized. Press buttons to test!", "success");
+      console.log("🚀 Frontend Cache Test Ready!");
+    </script>
+  </body>
+</html>

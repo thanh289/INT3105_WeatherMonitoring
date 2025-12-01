@@ -6,6 +6,7 @@ import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { useToast } from "@/hooks/use-toast";
 import { City } from "@/types/city";
+import { cache } from "@/utils/cache";
 
 interface CityManagementProps {
   onCitiesChange?: () => void;
@@ -81,9 +82,13 @@ export default function CityManagement({
 
       if (!validateResponse.ok) {
         if (validateResponse.status === 429) {
-          const retryAfter = validateResponse.headers.get('Retry-After');
-          const waitTime = retryAfter ? `${retryAfter} seconds` : 'a few minutes';
-          throw new Error(`Too many requests. Please wait ${waitTime} before adding more cities.`);
+          const retryAfter = validateResponse.headers.get("Retry-After");
+          const waitTime = retryAfter
+            ? `${retryAfter} seconds`
+            : "a few minutes";
+          throw new Error(
+            `Too many requests. Please wait ${waitTime} before adding more cities.`
+          );
         }
         throw new Error("City not found");
       }
@@ -112,6 +117,12 @@ export default function CityManagement({
       const newCity = await response.json();
       setCities([...cities, newCity]);
       setNewCityName("");
+
+      // Invalidate frontend cache
+      if (user) {
+        cache.delete(`cities:active:${user.id}`);
+      }
+
       toast({
         title: "Success",
         description: `City "${newCity.name}" added successfully`,
@@ -146,10 +157,17 @@ export default function CityManagement({
 
       const updatedCity = await response.json();
       setCities(cities.map((c) => (c._id === city._id ? updatedCity : c)));
+
+      // Invalidate frontend cache
+      if (user) {
+        cache.delete(`cities:active:${user.id}`);
+      }
+
       toast({
         title: "Success",
-        description: `City "${city.name}" ${updatedCity.isActive ? "activated" : "deactivated"
-          }`,
+        description: `City "${city.name}" ${
+          updatedCity.isActive ? "activated" : "deactivated"
+        }`,
       });
       onCitiesChange?.();
     } catch (error) {
@@ -179,6 +197,12 @@ export default function CityManagement({
       if (!response.ok) throw new Error("Failed to delete city");
 
       setCities(cities.filter((c) => c._id !== city._id));
+
+      // Invalidate frontend cache
+      if (user) {
+        cache.delete(`cities:active:${user.id}`);
+      }
+
       toast({
         title: "Success",
         description: `City "${city.name}" deleted successfully`,
@@ -218,6 +242,12 @@ export default function CityManagement({
 
       const result = await response.json();
       await fetchCities();
+
+      // Invalidate frontend cache
+      if (user) {
+        cache.delete(`cities:active:${user.id}`);
+      }
+
       toast({
         title: "Success",
         description: result.message,
@@ -280,8 +310,9 @@ export default function CityManagement({
             cities.map((city) => (
               <div
                 key={city._id}
-                className={`flex items-center justify-between p-3 rounded-lg border ${city.isActive ? "bg-white" : "bg-gray-100"
-                  }`}
+                className={`flex items-center justify-between p-3 rounded-lg border ${
+                  city.isActive ? "bg-white" : "bg-gray-100"
+                }`}
               >
                 <span className={city.isActive ? "" : "text-gray-500"}>
                   {city.name}
@@ -319,7 +350,8 @@ export default function CityManagement({
             {cities.filter((c) => c.isActive).length} / {cities.length}
           </p>
           <p className="mt-1 text-xs">
-            Only active cities will be monitored for weather updates every 15 minutes.
+            Only active cities will be monitored for weather updates every 15
+            minutes.
           </p>
         </div>
       </CardContent>
