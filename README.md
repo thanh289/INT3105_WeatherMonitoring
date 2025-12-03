@@ -26,19 +26,27 @@ Dự án gốc: https://github.com/Deadrohan19/weather-monitoring
 
 ### Tính Năng Nâng Cao (So với hệ thống gốc)
 
-* **Redis Cache-Aside Pattern** - Tăng tốc nhiều lần với cache thông minh
-* **Fallback API Pattern** - Tự động chuyển sang WeatherAPI.com khi OpenWeatherMap lỗi
-* **Circuit Breaker (Opossum)** - Giảm thiểu ảnh hưởng khi API bên ngoài lỗi
-* **Retry Logic (Axios-retry)** - Tự động thử lại (3 lần) cho lỗi tạm thời (lỗi mạng, server unavailable,...)
-* **Rate Limiting** - Bảo vệ chống lạm dụng API
-* **Response Compression** - Giảm băng thông với nén gzip
-* **Health Monitoring** - Endpoint `/api/health` để kiểm tra trạng thái
-* **Parallel Cron Processing** - Cập nhật thành phố song song thay vì tuần tự
-* **Connection Pool Optimization** - Tăng số cổng kết nối tới database
-* **Quản Lý Thành Phố** - Có thể thêm bớt các city bên sidebar thay vì hardcode
-* **Quản Lý Người Dùng** - Xác thực bảo mật với danh sách thành phố cá nhân
+#### Performance Optimization
+* **Redis Cache-Aside Pattern**:Tăng tốc nhiều lần với cache thông minh,tăng tốc độ xử lý yêu cầu/giây (RPS) từ 1370.26 lên 1949.39, và thời gian xử lý trung bình giảm từ 72.979 ms xuống 51.298 ms
+* **Parallel Cron Processing**: Cập nhật thành phố song song thay vì tuần tự, tăng tốc độ xử lên gấp nhiều lần ( ví dụ với 9 thành phố thì giảm từ 1.1s xuống 0.38s)
+* **Response Compression (Gzip)**:Giảm băng thông với nén gzip, giảm 60-70% kích thước phản hồi --> tăng tốc độ tải trang
+* **Connection Pool Optimization**:Tăng số cổng kết nối tới database để xử lý đồng thời tốt hơn, giúp tăng tốc 10-20% tốc độ sử lý nếu nhiều người dùng đồng thời gửi request.
+
+#### Resilience & Reliability
+* **Fallback API**:Tự động chuyển sang WeatherAPI.com khi OpenWeatherMap lỗi hoặc không có phản hồi
+* **Circuit Breaker**:Giảm thiểu ảnh hưởng khi API bên ngoài lỗi, giúp hệ thống tự phục hồi.
+* **Retry Logic (Axios-retry)**:tự động thử lại (3 lần) cho lỗi tạm thời (lỗi mạng, server unavailable,...).
+
+#### User Management & Security
+* **Quản lý người dùng**:Xác thực bảo mật với danh sách thành phố cá nhân cho mỗi người dùng
+* **Quản Lý Thành Phố Động**:Có thể thêm bớt các city bên sidebar thay vì hardcode
+* **Rate limiting**: Bảo vệ chống lạm dụng API ( Rate limit login/logout, search, add city,... cho riêng các role)
+
+#### Operations & Monitoring
+* **Health Monitoring**: Endpoint /api/health để kiểm tra trạng thái hoạt động của hệ thống và các thành phần (DB, Cache)
 
 ---
+
 
 ## Công Nghệ Sử Dụng
 
@@ -67,19 +75,6 @@ Dự án gốc: https://github.com/Deadrohan19/weather-monitoring
 * **Monitoring**: Health check endpoints
 * **Performance**: Redis metrics, Cache hit rate tracking
 * **Kiểm Thử Hiệu Năng**: **k6** (Performance & Load Testing)
-
----
-
-## Phân Tích Cải Tiến Hiệu Năng
-
-Kiểm thử được thực hiện bằng **k6** (Smoke Test: 5 VUs trong 30s) cho thấy sự cải thiện đột phá sau khi áp dụng các tính năng nâng cao (Cache, Resilience).
-
-| Chỉ số | Trước Cải tiến | Sau Cải tiến | Hiệu quả |
-| :--- | :--- | :--- | :--- |
-| **Trạng thái** | Lỗi (FAILED) | Thành công (SUCCESS) | Khắc phục hoàn toàn lỗi |
-| **Yêu cầu Thất bại** | **60 / 120 (50%)** | **0 / 120 (0%)** | **Giảm 100%** lỗi |
-| **Avg Response Time** | **68.15 ms** | **3.40 ms** | **Giảm ~20 lần** độ trễ |
-| **p95 Response Time** | **380.59 ms** | **6.39 ms** | **Giảm ~60 lần** độ trễ |
 
 ---
 
